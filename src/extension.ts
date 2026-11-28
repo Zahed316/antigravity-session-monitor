@@ -656,9 +656,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   async function handleRestartBackend(): Promise<void> {
-    const pid = monitorService?.getState().diagnostics?.hubPid ?? null;
+    const statePid = monitorService?.getState().diagnostics?.hubPid ?? null;
+    let pid = statePid;
     if (!pid) {
-      vscode.window.showWarningMessage('GravityWatch: no hub backend process detected.');
+      // Diagnostics only carry a pid when discovery hit a daemon hub file or the process scan.
+      try {
+        const found = await discoverHubEndpoints({
+          workspacePaths,
+          getExtension: (id) => vscode.extensions.getExtension(id),
+        });
+        pid = found.find((ep) => ep.pid != null)?.pid ?? null;
+        cachedEndpoint = found[0] ?? cachedEndpoint;
+      } catch {
+        pid = null;
+      }
+    }
+    if (!pid) {
+      vscode.window.showWarningMessage(
+        'GravityWatch: no hub backend process detected — the hub was not started by this machine’s Antigravity install, or it is not running.',
+      );
       return;
     }
     const ok = await hubAuthClient.restartBackendProcess(pid, execFileAsync);
