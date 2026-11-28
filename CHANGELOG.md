@@ -4,6 +4,12 @@ All notable changes to GravityWatch for Antigravity will be documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-11-29
+
+### Fixed
+
+- **Restart Backend** now finds the hub PID even when the Antigravity extension also exports the hub port: hub discovery keeps the first endpoint for a port and fills in the PID a later source supplies, instead of discarding it. Without this, 0.2.3's fix was skipped on the most common install.
+
 ## [0.2.3] - 2026-11-29
 
 ### Fixed
