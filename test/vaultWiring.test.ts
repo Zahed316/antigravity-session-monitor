@@ -350,3 +350,24 @@ test('deps factory: non-standalone host falls back to fallbackStateDbPath when k
   const result = await service.captureActiveCredential(A_EMAIL);
   assert.deepEqual(result, { captured: true });
 });
+
+test('deps factory: non-standalone host ignores foreign fallbackStateDbPath account', async () => {
+  const dir = makeTempDir();
+  const dbPath = path.join(dir, 'state.vscdb');
+  await makeStateDb(dbPath, [
+    { key: USER_STATUS_STATE_KEY, value: Buffer.from(encodeUnifiedUserStatus('other@example.com'), 'binary') },
+  ]);
+  const { execFileAsync } = execRecorder({ 'secret-tool': new Error('not found') });
+  const service = new TokenVaultService(
+    createTokenVaultDeps({
+      secrets: new MockSecrets(),
+      platform: 'linux',
+      execFileAsync,
+      isStandaloneIde: false,
+      standaloneStateDbPath: null,
+      fallbackStateDbPath: dbPath,
+    }),
+  );
+  const result = await service.captureActiveCredential(A_EMAIL);
+  assert.deepEqual(result, { captured: false, reason: 'ide_state_unavailable' });
+});

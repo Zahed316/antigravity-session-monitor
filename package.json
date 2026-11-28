@@ -134,11 +134,6 @@
         "category": "Antigravity Monitor"
       },
       {
-        "command": "antigravityMonitor.editAccountLabel",
-        "title": "Edit Account Label",
-        "category": "Antigravity Monitor"
-      },
-      {
         "command": "antigravityMonitor.removeSavedAccount",
         "title": "Remove Saved Account",
         "category": "Antigravity Monitor"

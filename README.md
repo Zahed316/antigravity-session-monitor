@@ -52,7 +52,6 @@ All commands live under the **Antigravity Monitor** category and are available f
 | `antigravityMonitor.switchAccount` | Switch / Manage Accounts |
 | `antigravityMonitor.saveCurrentAccount` | Save Current Account to Vault |
 | `antigravityMonitor.addAccount` | Add Account (Official Sign-in) |
-| `antigravityMonitor.editAccountLabel` | Edit Account Label |
 | `antigravityMonitor.removeSavedAccount` | Remove Saved Account |
 | `antigravityMonitor.exportAccounts` | Export Accounts (Metadata Backup) |
 | `antigravityMonitor.importAccounts` | Import Accounts (Metadata Backup) |

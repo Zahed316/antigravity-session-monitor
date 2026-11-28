@@ -177,20 +177,9 @@ export function extractEmailFromIdeState(ideState: VaultIdeState): string | null
       if (fromStatus) {
         return fromStatus;
       }
-    } else {
-      const fromLoose = emailFromLooseString(userStatus);
-      if (fromLoose) {
-        return fromLoose;
-      }
-      const trimmedStatus = userStatus.trim();
-      if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmedStatus) && trimmedStatus.length >= 4) {
-        const fromDecoded = emailFromLooseString(Buffer.from(trimmedStatus, 'base64').toString('binary'));
-        if (fromDecoded) {
-          return fromDecoded;
-        }
-      }
     }
   }
+  // Structured token identity (JWT/JSON) beats unstructured regex over binary userStatus.
   for (const tokenCandidate of [oauthToken, idToken]) {
     if (!tokenCandidate) {
       continue;
@@ -202,16 +191,35 @@ export function extractEmailFromIdeState(ideState: VaultIdeState): string | null
         return fromJwt;
       }
     }
-    const fromBase64 = extractEmailFromCredentialBlob(trimmed);
-    if (fromBase64) {
-      return fromBase64;
-    }
     const asJson = parseJsonObject(trimmed);
     if (asJson) {
       const fromJson = emailFromParsedJson(asJson);
       if (fromJson) {
         return fromJson;
       }
+    }
+  }
+  if (userStatus) {
+    const fromLoose = emailFromLooseString(userStatus);
+    if (fromLoose) {
+      return fromLoose;
+    }
+    const trimmedStatus = userStatus.trim();
+    if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmedStatus) && trimmedStatus.length >= 4) {
+      const fromDecoded = emailFromLooseString(Buffer.from(trimmedStatus, 'base64').toString('binary'));
+      if (fromDecoded) {
+        return fromDecoded;
+      }
+    }
+  }
+  for (const tokenCandidate of [oauthToken, idToken]) {
+    if (!tokenCandidate) {
+      continue;
+    }
+    const trimmed = tokenCandidate.trim();
+    const fromBase64 = extractEmailFromCredentialBlob(trimmed);
+    if (fromBase64) {
+      return fromBase64;
     }
     const fromLoose = emailFromLooseString(trimmed);
     if (fromLoose) {
@@ -422,11 +430,19 @@ export class TokenVaultService {
         ideState = null;
       }
     }
-    if (!ideState && this.readFallbackIdeState) {
+    let embedded = ideState ? extractEmailFromIdeState(ideState) : null;
+    if ((!ideState || embedded !== normalized) && this.readFallbackIdeState) {
       try {
-        ideState = (await this.readFallbackIdeState(normalized)) ?? null;
+        const fallbackState = (await this.readFallbackIdeState(normalized)) ?? null;
+        if (fallbackState) {
+          const fallbackEmail = extractEmailFromIdeState(fallbackState);
+          if (!ideState || fallbackEmail === normalized) {
+            ideState = fallbackState;
+            embedded = fallbackEmail;
+          }
+        }
       } catch {
-        ideState = null;
+        // Keep primary ideState result if fallback reader fails.
       }
     }
     if (!ideState) {
@@ -435,7 +451,6 @@ export class TokenVaultService {
         reason: this.readIdeState ? 'no_active_credential' : 'ide_state_unavailable',
       };
     }
-    const embedded = extractEmailFromIdeState(ideState);
     if (!embedded) {
       return { captured: false, reason: 'unverifiable_credential' };
     }

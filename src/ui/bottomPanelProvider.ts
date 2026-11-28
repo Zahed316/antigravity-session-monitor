@@ -81,8 +81,6 @@ export interface WebviewViewLike {
   onDidDispose(listener: () => void): { dispose(): void };
 }
 
-export type AccountEditField = 'label' | 'group' | 'colorTag';
-
 export interface BottomPanelCallbacks {
   onSelectSession: (sessionId: string) => void;
   onPinSession: (sessionId: string) => void;
@@ -98,7 +96,6 @@ export interface BottomPanelCallbacks {
   onSwitchAccount?: (email?: string) => void;
   onAddAccount?: () => void;
   onSaveCurrentAccount?: () => void;
-  onEditAccount?: (email: string, field: AccountEditField) => void;
   onRemoveAccount?: (email: string) => void;
   onReauthAccount?: (email: string) => void;
   onExportHistory?: (format: 'csv' | 'json') => void;
@@ -135,7 +132,6 @@ export class BottomPanelController {
   private layout: PanelLayoutState;
   private lastPushedBodyHtml: string | null = null;
   private accountSearch = '';
-  private accountGroupFilter = '';
 
   constructor(callbacks: BottomPanelCallbacks) {
     this.callbacks = callbacks;
@@ -166,7 +162,6 @@ export class BottomPanelController {
       expandedLists: this.expandedLists,
       layout: this.layout,
       accountSearch: this.accountSearch,
-      accountGroupFilter: this.accountGroupFilter,
       matrixSnapshots: this.callbacks.getAccountSnapshots?.(),
     };
   }
@@ -348,12 +343,6 @@ export class BottomPanelController {
       this.callbacks.onAddAccount?.();
     } else if (message.type === 'saveCurrentAccount') {
       this.callbacks.onSaveCurrentAccount?.();
-    } else if (
-      message.type === 'editAccount' &&
-      typeof message.email === 'string' &&
-      (message.field === 'label' || message.field === 'group' || message.field === 'colorTag')
-    ) {
-      this.callbacks.onEditAccount?.(message.email, message.field);
     } else if (message.type === 'removeAccount' && typeof message.email === 'string') {
       this.callbacks.onRemoveAccount?.(message.email);
     } else if (message.type === 'reauthAccount' && typeof message.email === 'string') {
@@ -375,9 +364,6 @@ export class BottomPanelController {
       this.callbacks.onInspectBridge?.();
     } else if (message.type === 'accountSearch' && typeof message.value === 'string') {
       this.accountSearch = message.value;
-      this.pushCurrentBody();
-    } else if (message.type === 'accountGroupFilter' && typeof message.value === 'string') {
-      this.accountGroupFilter = message.value;
       this.pushCurrentBody();
     } else if (message.type === 'refresh') {
       this.callbacks.onRefresh();

@@ -251,6 +251,35 @@ test('captureActiveCredential uses readFallbackIdeState when readIdeState is nul
   });
 });
 
+test('extractEmailFromIdeState prefers structured JWT token email over loose binary userStatus match', () => {
+  const ideState: VaultIdeState = {
+    userStatus: `\x08\x01\x1a\x10${B_EMAIL}`,
+    idToken: makeJwt(A_EMAIL),
+  };
+  assert.equal(extractEmailFromIdeState(ideState), A_EMAIL);
+});
+
+test('captureActiveCredential falls back to readFallbackIdeState when readIdeState mismatches', async () => {
+  const service = new TokenVaultService({
+    secrets: new MockSecrets(),
+    platform: 'linux',
+    readIdeState: async () => ideStateFor(B_EMAIL),
+    readFallbackIdeState: async () => ideStateFor(A_EMAIL),
+  });
+  assert.deepEqual(await service.captureActiveCredential(A_EMAIL), { captured: true });
+
+  const bothMismatch = new TokenVaultService({
+    secrets: new MockSecrets(),
+    platform: 'linux',
+    readIdeState: async () => ideStateFor(B_EMAIL),
+    readFallbackIdeState: async () => ideStateFor(B_EMAIL),
+  });
+  assert.deepEqual(await bothMismatch.captureActiveCredential(A_EMAIL), {
+    captured: false,
+    reason: 'email_mismatch',
+  });
+});
+
 test('getCredential returns a stored matching record without purging', async () => {
   const h = makeService({ ideState: ideStateFor(A_EMAIL) });
   await h.service.captureActiveCredential(A_EMAIL);

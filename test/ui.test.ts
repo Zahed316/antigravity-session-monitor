@@ -1322,9 +1322,9 @@ test('formatResetCountdown and the Quota Matrix show remaining time in hours pas
     html.indexOf('Multi-Account Quota Matrix'),
     html.indexOf('30-Day Quota History'),
   );
-  // Weekly reset is 1 day out, so the countdown reads in hours and the cell prints the date.
-  assert.match(matrix, /Resets in 24h \d+m/);
-  assert.match(matrix, /class="cell-reset"/);
+  // Weekly reset is 1 day out: the cell prints the countdown in hours, no absolute date.
+  assert.match(matrix, /class="cell-reset">Resets in 24h \d+m/);
+  assert.ok(!/class="cell-reset">[A-Z][a-z]{2} \d/.test(matrix), 'Accounts tab shows no absolute date');
 });
 
 // ============================================================================
@@ -1551,29 +1551,26 @@ function createAccountsState(): { state: MonitorState; active: ManagedAccount; s
   return { state, active, saved };
 }
 
-test('renderBottomPanelBodyHtml: Accounts tab renders Saved Accounts with search, group filter, and row actions', () => {
+test('renderBottomPanelBodyHtml: Accounts tab renders Saved Accounts with search and row actions', () => {
   const { state } = createAccountsState();
   const html = renderBottomPanelBodyHtml(state, {
     activeTab: 'accounts',
     accountSearch: '',
-    accountGroupFilter: '',
     matrixSnapshots: { 'dev@example.com': state.quota, 'other@example.com': state.quota },
   });
 
   assert.match(html, /Saved Accounts/);
   assert.match(html, /data-action="accountSearch"/);
-  assert.match(html, /data-action="accountGroupFilter"/);
+  assert.ok(!html.includes('data-action="accountGroupFilter"'), 'group filter removed');
   assert.match(html, /other@example\.com/);
   assert.match(html, /data-action="switchAccount" data-email="other@example\.com"/);
-  assert.match(html, /data-action="editAccount" data-email="other@example\.com" data-field="label"/);
-  assert.match(html, /data-action="editAccount" data-email="other@example\.com" data-field="group"/);
-  assert.match(html, /data-action="editAccount" data-email="other@example\.com" data-field="colorTag"/);
+  assert.ok(!html.includes('data-action="editAccount"'), 'label/group/color edit buttons removed');
   assert.match(html, /data-action="reauthAccount" data-email="other@example\.com"/);
   assert.match(html, /data-action="removeAccount" data-email="other@example\.com"/);
   assert.match(html, /data-action="saveCurrentAccount"/);
 });
 
-test('renderBottomPanelBodyHtml: Accounts tab search and group filter narrow the rows', () => {
+test('renderBottomPanelBodyHtml: Accounts tab search narrows the rows', () => {
   const { state } = createAccountsState();
   const searched = savedAccountsSection(renderBottomPanelBodyHtml(state, {
     activeTab: 'accounts',
@@ -1582,14 +1579,6 @@ test('renderBottomPanelBodyHtml: Accounts tab search and group filter narrow the
   }));
   assert.ok(searched.includes('other@example.com'));
   assert.ok(!searched.includes('dev@example.com'), 'search filters the saved rows');
-
-  const grouped = savedAccountsSection(renderBottomPanelBodyHtml(state, {
-    activeTab: 'accounts',
-    accountGroupFilter: 'Team A',
-    matrixSnapshots: {},
-  }));
-  assert.ok(grouped.includes('dev@example.com'));
-  assert.ok(!grouped.includes('other@example.com'), 'group filter filters the saved rows');
 });
 
 test('renderBottomPanelBodyHtml: Quota Matrix shows Reset passed · stale for expired inactive Accounts, never 100%', () => {
@@ -1733,7 +1722,6 @@ test('BottomPanelController: account, backup, and diagnostics inbound actions re
     onSwitchAccount: (email) => calls.switch.push(email),
     onAddAccount: () => { calls.add++; },
     onSaveCurrentAccount: () => { calls.save++; },
-    onEditAccount: (email, field) => calls.edit.push({ email, field }),
     onRemoveAccount: (email) => calls.remove.push(email),
     onReauthAccount: (email) => calls.reauth.push(email),
     onExportHistory: (format) => calls.exportHistory.push(format),
@@ -1752,8 +1740,6 @@ test('BottomPanelController: account, backup, and diagnostics inbound actions re
   handler({ type: 'addAccount' });
   handler({ type: 'saveCurrentAccount' });
   handler({ type: 'editAccount', email: 'a@x.com', field: 'label' });
-  handler({ type: 'editAccount', email: 'a@x.com', field: 'colorTag' });
-  handler({ type: 'editAccount', email: 'a@x.com', field: 'bogus' });
   handler({ type: 'removeAccount', email: 'a@x.com' });
   handler({ type: 'reauthAccount', email: 'a@x.com' });
   handler({ type: 'exportHistory', format: 'csv' });
@@ -1768,7 +1754,6 @@ test('BottomPanelController: account, backup, and diagnostics inbound actions re
   assert.deepEqual(calls.switch, ['a@x.com', undefined]);
   assert.equal(calls.add, 1);
   assert.equal(calls.save, 1);
-  assert.deepEqual(calls.edit, [{ email: 'a@x.com', field: 'label' }, { email: 'a@x.com', field: 'colorTag' }]);
   assert.deepEqual(calls.remove, ['a@x.com']);
   assert.deepEqual(calls.reauth, ['a@x.com']);
   assert.deepEqual(calls.exportHistory, ['csv', 'json']);
@@ -1778,11 +1763,9 @@ test('BottomPanelController: account, backup, and diagnostics inbound actions re
   assert.equal(calls.restart, 1);
   assert.equal(calls.inspect, 1);
 
-  // Search and group filter update the UI state
+  // Search updates the UI state
   handler({ type: 'accountSearch', value: 'foo' });
   assert.equal(ctrl.getUiState().accountSearch, 'foo');
-  handler({ type: 'accountGroupFilter', value: 'Team A' });
-  assert.equal(ctrl.getUiState().accountGroupFilter, 'Team A');
 
   // Accounts tab reachable via switchTab
   handler({ type: 'switchTab', tab: 'accounts' });
@@ -1855,7 +1838,7 @@ test('renderBottomPanelBodyHtml: a foreign persisted "active" row renders as Sav
   const state = createState({ activeAccount: null, accounts: [foreign] });
   state.accountSnapshots = {};
   state.diagnostics = createDiagnostics();
-  const html = renderBottomPanelBodyHtml(state, { activeTab: 'accounts', accountSearch: '', accountGroupFilter: '' });
+  const html = renderBottomPanelBodyHtml(state, { activeTab: 'accounts', accountSearch: '' });
   const row = savedAccountsSection(html).slice(savedAccountsSection(html).indexOf('other@example.com'));
   assert.ok(!row.slice(0, 400).includes('>Active<'), 'foreign active row must not be badged Active');
   assert.match(row.slice(0, 400), />Saved</);

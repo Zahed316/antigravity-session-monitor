@@ -185,6 +185,10 @@ export function createTokenVaultDeps(params: CreateTokenVaultDepsParams): TokenV
     if (params.fallbackStateDbPath && fs.existsSync(params.fallbackStateDbPath)) {
       const dbState = await readStandaloneIdeAuthState(params.fallbackStateDbPath);
       if (dbState) {
+        const dbEmail = extractEmailFromIdeState(dbState);
+        if (email && dbEmail && dbEmail !== email.trim().toLowerCase()) {
+          return null;
+        }
         return keyringState?.oauthToken && !dbState.oauthToken
           ? { ...dbState, oauthToken: keyringState.oauthToken }
           : dbState;

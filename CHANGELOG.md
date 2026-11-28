@@ -9,7 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Overview quota rows and the Multi-Account Quota Matrix now show reset countdowns in total hours past one day (`Resets in 48h 3m`, never `2d 0h`).
-- Each Quota Matrix cell now shows its Next reset date, with the countdown in the cell tooltip, matching the Overview row.
+- Each Quota Matrix cell now shows the remaining time (`Resets in 110h 3m`); the absolute next-reset date stays in the Overview row.
+- Removed the label / group / color-tag edit controls, the group filter, and the `antigravityMonitor.editAccountLabel` command: the email identifies an Account, and those fields only added clutter.
 
 ## [0.2.0] - 2026-11-27
 

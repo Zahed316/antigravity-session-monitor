@@ -31,7 +31,6 @@ export interface PanelUiState {
   expandedLists?: ReadonlySet<string> | string[];
   layout?: PanelLayoutState;
   accountSearch?: string;
-  accountGroupFilter?: string;
   /** Per-Account snapshots (with AccountStore staleness applied) for the Quota Matrix. */
   matrixSnapshots?: Record<string, QuotaSnapshot | null>;
 }
@@ -434,10 +433,6 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         term: 'Switch & Re-auth',
         desc: 'Switch between saved accounts with one click, or trigger Re-auth when a token expires.',
       },
-      {
-        term: 'Label, Group & Color',
-        desc: 'Organize accounts with custom labels, groups, and color tags, and filter them via the search bar.',
-      },
     ],
     fa: {
       title: 'راهنمای پنجره اکانت‌های ذخیره‌شده',
@@ -449,10 +444,6 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         {
           term: 'جابه‌جایی و ورود مجدد (Switch / Re-auth)',
           desc: 'تغییر اکانت با یک کلیک، یا احراز هویت مجدد در صورت منقضی شدن توکن.',
-        },
-        {
-          term: 'برچسب و گروه‌بندی',
-          desc: 'برای اکانت‌ها نام مستعار، گروه و رنگ تعریف کنید و از کادر جستجو برای فیلتر استفاده کنید.',
         },
       ],
     },
@@ -648,11 +639,10 @@ function renderMatrixCell(snapshot: QuotaSnapshot | null | undefined, poolKey: '
     return '<td class="muted">—</td>';
   }
   const resetDate = formatResetDateTime(w.resetTime);
-  // Cells carry the same date + countdown as the Overview row, so a Quota Matrix cell is
-  // self-explanatory without hovering.
+  // Accounts tab shows remaining time only; the absolute date lives in the Overview row.
   const countdown = formatResetCountdown(w.resetTime, w.isReady, w.isExhausted);
   const resetTitle = resetDate ? ` title="Next reset: ${escapeHtml(resetDate)} (${escapeHtml(countdown)})"` : '';
-  const resetLine = resetDate ? `<div class="cell-reset">${escapeHtml(resetDate)}</div>` : '';
+  const resetLine = w.resetTime ? `<div class="cell-reset">${escapeHtml(countdown)}</div>` : '';
   // An inactive account whose reset time passed is stale: show the badge, never a
   // percentage (the cached value must not read as a live 100%).
   if (snapshot.isStale) {
@@ -666,18 +656,15 @@ function renderMatrixCell(snapshot: QuotaSnapshot | null | undefined, poolKey: '
 function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | undefined): string {
   const accounts = state.accounts ?? [];
   const search = (uiState?.accountSearch ?? '').toLowerCase();
-  const groupFilter = uiState?.accountGroupFilter ?? '';
   const openHelpSet =
     uiState?.openHelpIds instanceof Set
       ? uiState.openHelpIds
       : new Set<string>(Array.isArray(uiState?.openHelpIds) ? uiState.openHelpIds : []);
   const isHelpOpen = (id: string): boolean => openHelpSet.has(id);
   const helpLang: 'en' | 'fa' = uiState?.helpLang === 'fa' ? 'fa' : 'en';
-  const groups = Array.from(new Set(accounts.map((a) => a.group ?? '').filter((g) => g !== ''))).sort();
   const filtered = accounts.filter((a) => {
-    if (groupFilter !== '' && (a.group ?? '') !== groupFilter) return false;
     if (search === '') return true;
-    return a.email.includes(search) || (a.label ?? '').toLowerCase().includes(search);
+    return a.email.includes(search);
   });
   const activeEmail = resolveActiveAccountView(state);
   const activeAccount = state.activeAccount ?? null;
@@ -710,25 +697,14 @@ function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | unde
             <span class="badge auth ${badge.cls}">${badge.label}</span>
           </td>
           <td class="muted acct-email">${escapeHtml(account.email)}</td>
-          <td class="muted">${escapeHtml(account.group ?? '')}</td>
           <td class="acct-actions">
             ${isActive ? '' : `<button class="btn-sm" data-action="switchAccount" data-email="${emailAttr}">Switch</button>`}
-            <button class="btn-ghost" data-action="editAccount" data-email="${emailAttr}" data-field="label" title="Edit label">Label</button>
-            <button class="btn-ghost" data-action="editAccount" data-email="${emailAttr}" data-field="group" title="Edit group">Group</button>
-            <button class="btn-ghost" data-action="editAccount" data-email="${emailAttr}" data-field="colorTag" title="Edit color tag">Color</button>
             <button class="btn-ghost" data-action="reauthAccount" data-email="${emailAttr}" title="Official sign-out and sign-in">Re-auth</button>
             <button class="btn-ghost" data-action="removeAccount" data-email="${emailAttr}" title="Remove saved Account">Remove</button>
           </td>
         </tr>
       `;
     })
-    .join('');
-
-  const groupOptions = ['', ...groups]
-    .map(
-      (g) =>
-        `<option value="${escapeHtml(g)}" ${g === groupFilter ? 'selected' : ''}>${g === '' ? 'All groups' : escapeHtml(g)}</option>`,
-    )
     .join('');
 
   const savedAccountsHtml = `
@@ -739,19 +715,16 @@ function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | unde
       </div>
       ${renderHelpBox('saved-accounts', isHelpOpen('saved-accounts'), helpLang)}
       <div class="acct-controls">
-        <input class="acct-input" type="text" data-action="accountSearch" value="${escapeHtml(uiState?.accountSearch ?? '')}" placeholder="Search email or label..." aria-label="Search saved Accounts">
-        <select class="acct-input" data-action="accountGroupFilter" aria-label="Filter by group">
-          ${groupOptions}
-        </select>
+        <input class="acct-input" type="text" data-action="accountSearch" value="${escapeHtml(uiState?.accountSearch ?? '')}" placeholder="Search email..." aria-label="Search saved Accounts">
         <button class="btn-ghost" data-action="saveCurrentAccount" title="Capture the active Account credential into the vault">Save Current</button>
         <button class="btn-ghost" data-action="addAccount" title="Sign in with the official Antigravity flow">Sign In</button>
       </div>
       ${accounts.length === 0
         ? '<div class="empty-inline">No Accounts observed yet. Sign in to add one.</div>'
         : filtered.length === 0
-          ? '<div class="empty-inline">No Accounts match the current filters.</div>'
+          ? '<div class="empty-inline">No Accounts match the search.</div>'
           : `<div class="table-wrap"><table class="clean-table accounts-table">
-              <thead><tr><th>Account</th><th>Email</th><th>Group</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Account</th><th>Email</th><th>Actions</th></tr></thead>
               <tbody>${savedRows}</tbody>
             </table></div>`}
     </div>
@@ -2363,12 +2336,6 @@ export function renderBottomPanelHtml(
         vscode.postMessage({ type: 'addAccount' });
       } else if (action === 'saveCurrentAccount') {
         vscode.postMessage({ type: 'saveCurrentAccount' });
-      } else if (action === 'editAccount') {
-        const email = target.getAttribute('data-email');
-        const field = target.getAttribute('data-field');
-        if (email && field) {
-          vscode.postMessage({ type: 'editAccount', email, field });
-        }
       } else if (action === 'removeAccount') {
         const email = target.getAttribute('data-email');
         if (email) {
@@ -2403,8 +2370,6 @@ export function renderBottomPanelHtml(
       const action = origin.getAttribute('data-action');
       if (action === 'accountSearch') {
         vscode.postMessage({ type: 'accountSearch', value: origin.value });
-      } else if (action === 'accountGroupFilter') {
-        vscode.postMessage({ type: 'accountGroupFilter', value: origin.value });
       }
     });
 

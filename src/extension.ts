@@ -10,7 +10,7 @@ import { discoverHubEndpoints, type HubEndpoint } from './rpc/hubDiscovery.ts';
 import { extractArtifactCascadeId } from './core/sessionResolver.ts';
 import { createStatusBarController, resolveActiveAccountView, type StatusBarController } from './ui/statusBar.ts';
 import { showSessionQuickPick } from './ui/quickPick.ts';
-import { createBottomPanelProvider, type AccountEditField } from './ui/bottomPanelProvider.ts';
+import { createBottomPanelProvider } from './ui/bottomPanelProvider.ts';
 import { MonitorService } from './monitorService.ts';
 import type { QuotaAlertEvent } from './accounts/quotaAlertService.ts';
 import {
@@ -238,7 +238,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onSwitchAccount: (email) => void runAccountAction('Switch account', () => handleSwitchAccount(email)),
     onAddAccount: () => void runAccountAction('Add account', () => handleAddAccount()),
     onSaveCurrentAccount: () => void runAccountAction('Save current account', () => handleSaveCurrentAccount()),
-    onEditAccount: (email, field) => void runAccountAction('Edit account', () => handleEditAccount(email, field)),
     onRemoveAccount: (email) => void runAccountAction('Remove account', () => handleRemoveAccount(email)),
     onReauthAccount: (email) => void runAccountAction('Re-auth account', () => handleReauthAccount(email)),
     onExportHistory: (format) => void handleExportHistory(format),
@@ -525,23 +524,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   }
 
-  async function handleEditAccount(email: string, field: AccountEditField): Promise<void> {
-    const normalized = email.trim().toLowerCase();
-    const current = accountStore.listAccounts().find((a) => a.email === normalized);
-    const prompt = field === 'label' ? 'Account label' : field === 'group' ? 'Account group' : 'Account color tag';
-    const oldValue = field === 'label' ? current?.label : field === 'group' ? current?.group : current?.colorTag;
-    const value = await vscode.window.showInputBox({ prompt, value: oldValue ?? '' });
-    if (value === undefined) return;
-    const patch =
-      field === 'label' ? { label: value } : field === 'group' ? { group: value } : { colorTag: value };
-    const updated = await accountStore.updateMetadata(normalized, patch);
-    if (updated) {
-      publishAccounts();
-    } else {
-      vscode.window.showWarningMessage(`GravityWatch: Account ${normalized} not found.`);
-    }
-  }
-
   async function handleRemoveAccount(email: string): Promise<void> {
     const normalized = email.trim().toLowerCase();
     const confirm = await vscode.window.showWarningMessage(
@@ -738,7 +720,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerCommand('antigravityMonitor.switchAccount', (email?: string) => handleSwitchAccount(typeof email === 'string' ? email : undefined));
   registerCommand('antigravityMonitor.saveCurrentAccount', () => handleSaveCurrentAccount());
   registerCommand('antigravityMonitor.addAccount', () => handleAddAccount());
-  registerCommand('antigravityMonitor.editAccountLabel', () => handleEditAccountFlow());
+
   registerCommand('antigravityMonitor.removeSavedAccount', () => handleRemoveAccountFlow());
   registerCommand('antigravityMonitor.exportAccounts', () => handleExportAccounts());
   registerCommand('antigravityMonitor.importAccounts', () => handleImportAccounts());
@@ -747,19 +729,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerCommand('antigravityMonitor.restartBackend', () => handleRestartBackend());
   registerCommand('antigravityMonitor.inspectBridge', () => handleInspectBridge());
   registerCommand('antigravityMonitor.clearTokenVault', () => handleClearTokenVault());
-
-  async function handleEditAccountFlow(): Promise<void> {
-    const accounts = accountStore.listAccounts();
-    if (accounts.length === 0) {
-      vscode.window.showInformationMessage('GravityWatch: no saved Accounts to edit.');
-      return;
-    }
-    const picked = await vscode.window.showQuickPick(
-      accounts.map((a) => ({ label: a.label ?? a.email, description: a.email, email: a.email })),
-      { placeHolder: 'Edit which Account?' },
-    );
-    if (picked) await handleEditAccount(picked.email, 'label');
-  }
 
   async function handleRemoveAccountFlow(): Promise<void> {
     const accounts = accountStore.listAccounts();
