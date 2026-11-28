@@ -1048,7 +1048,8 @@ test('worker relaunches the IDE with ELECTRON_RUN_AS_NODE deleted from the envir
   await makeStateDb(dbPath, baseFixtureRows());
   const envTrace = path.join(dir, 'env-trace.txt');
   const relaunchScript = path.join(dir, 'relaunch.sh');
-  fs.writeFileSync(relaunchScript, `#!/bin/sh\nenv > '${envTrace}'\n`, { mode: 0o755 });
+  // Write then rename so the reader can never catch a half-written trace file.
+  fs.writeFileSync(relaunchScript, `#!/bin/sh\nenv > '${envTrace}.tmp' && mv '${envTrace}.tmp' '${envTrace}'\n`, { mode: 0o755 });
   const { status, result } = runWorker(
     dir,
     {
@@ -1069,6 +1070,10 @@ test('worker relaunches the IDE with ELECTRON_RUN_AS_NODE deleted from the envir
   );
   assert.equal(status, 0);
   assert.equal(result?.ok, true);
+  // The relaunched script runs detached; wait for its rename to land before reading.
+  for (let i = 0; i < 250 && !fs.existsSync(envTrace); i++) {
+    await sleep(20);
+  }
   const envText = fs.readFileSync(envTrace, 'utf8');
   assert.equal(/^ELECTRON_RUN_AS_NODE=/m.test(envText), false, 'ELECTRON_RUN_AS_NODE deleted for the relaunched IDE');
   assert.ok(/^PATH=/m.test(envText), 'relaunched IDE keeps a usable PATH');
