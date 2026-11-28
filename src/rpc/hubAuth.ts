@@ -166,12 +166,20 @@ export class HubAuthClient {
    * Kills the backend process (pid) so the daemon restarts and re-reads auth state.
    * Returns false when no execFileAsync available or the kill failed.
    */
-  async restartBackendProcess(pid: number, execFileAsync?: ExecFileAsyncFn): Promise<boolean> {
+  async restartBackendProcess(
+    pid: number,
+    execFileAsync?: ExecFileAsyncFn,
+    platform: NodeJS.Platform = process.platform,
+  ): Promise<boolean> {
     if (!execFileAsync || !Number.isInteger(pid) || pid <= 0) {
       return false;
     }
     try {
-      await execFileAsync('kill', [String(pid)]);
+      if (platform === 'win32') {
+        await execFileAsync('taskkill', ['/PID', String(pid), '/T', '/F']);
+      } else {
+        await execFileAsync('kill', [String(pid)]);
+      }
       return true;
     } catch {
       return false;

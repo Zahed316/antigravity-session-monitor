@@ -122,3 +122,17 @@ test('HubAuthClient.restartBackendProcess invokes execFileAsync with kill then e
   assert.equal(calls[0].file, 'kill');
   assert.deepEqual(calls[0].args, ['4242']);
 });
+
+test('HubAuthClient.restartBackendProcess uses taskkill /T /F on win32', async () => {
+  const calls: Array<{ file: string; args: string[] }> = [];
+  const execFileAsync = async (file: string, args: string[]) => {
+    calls.push({ file, args });
+    return { stdout: '', stderr: '' };
+  };
+
+  const client = new HubAuthClient();
+  const result = await client.restartBackendProcess(4242, execFileAsync, 'win32');
+
+  assert.equal(result, true);
+  assert.deepEqual(calls, [{ file: 'taskkill', args: ['/PID', '4242', '/T', '/F'] }]);
+});
