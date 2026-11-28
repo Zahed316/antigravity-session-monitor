@@ -35,6 +35,7 @@ interface ProcessMatch {
   port: number;
   csrfToken: string;
   score: number; // 3: matching workspace, 2: bare hub, 1: other workspace
+  pid?: number;
 }
 
 function normalizePath(p: string): string {
@@ -59,7 +60,7 @@ function isPathMatch(targetPath: string, workspacePaths: string[]): boolean {
   return false;
 }
 
-function extractCommandLineCandidate(cmd: string, workspacePaths: string[]): ProcessMatch | null {
+function extractCommandLineCandidate(cmd: string, workspacePaths: string[], pid?: number): ProcessMatch | null {
   if (!/(?:agy|language_server)/i.test(cmd)) {
     return null;
   }
@@ -110,7 +111,7 @@ function extractCommandLineCandidate(cmd: string, workspacePaths: string[]): Pro
     }
   }
 
-  return { port, csrfToken, score };
+  return { port, csrfToken, score, ...(pid !== undefined ? { pid } : {}) };
 }
 
 /**
@@ -123,7 +124,7 @@ export function parseProcessCandidates(stdout: string, workspacePaths: string[] 
   }
 
   const trimmed = stdout.trim();
-  const commandLines: string[] = [];
+  const commandLines: Array<{ cmd: string; pid?: number }> = [];
 
   // Try parsing Windows PowerShell JSON output
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
@@ -134,7 +135,7 @@ export function parseProcessCandidates(stdout: string, workspacePaths: string[] 
         if (item && typeof item === 'object') {
           const cmd = item.CommandLine ?? item.commandLine ?? item.CommandLine_ ?? item.cmd;
           if (typeof cmd === 'string' && cmd.trim() !== '') {
-            commandLines.push(cmd.trim());
+            commandLines.push({ cmd: cmd.trim(), pid: typeof item.ProcessId === 'number' ? item.ProcessId : undefined });
           }
         }
       }
@@ -148,13 +149,14 @@ export function parseProcessCandidates(stdout: string, workspacePaths: string[] 
             const item = JSON.parse(l);
             const cmd = item.CommandLine ?? item.commandLine;
             if (typeof cmd === 'string' && cmd.trim() !== '') {
-              commandLines.push(cmd.trim());
+              commandLines.push({ cmd: cmd.trim(), pid: typeof item.ProcessId === 'number' ? item.ProcessId : undefined });
             }
           } catch {
-            commandLines.push(l);
+            commandLines.push({ cmd: l });
           }
         } else if (l !== '') {
-          commandLines.push(l);
+          const leadingPid = /^\s*(\d+)\s/.exec(l);
+          commandLines.push({ cmd: l, pid: leadingPid ? Number(leadingPid[1]) : undefined });
         }
       }
     }
@@ -166,14 +168,15 @@ export function parseProcessCandidates(stdout: string, workspacePaths: string[] 
     for (const line of lines) {
       const l = line.trim();
       if (l !== '') {
-        commandLines.push(l);
+        const leadingPid = /^\s*(\d+)\s/.exec(l);
+        commandLines.push({ cmd: l, pid: leadingPid ? Number(leadingPid[1]) : undefined });
       }
     }
   }
 
   const matches: ProcessMatch[] = [];
-  for (const cmd of commandLines) {
-    const match = extractCommandLineCandidate(cmd, workspacePaths);
+  for (const { cmd, pid } of commandLines) {
+    const match = extractCommandLineCandidate(cmd, workspacePaths, pid);
     if (match) {
       matches.push(match);
     }
@@ -194,6 +197,7 @@ export function parseProcessCandidates(stdout: string, workspacePaths: string[] 
         csrfToken: m.csrfToken,
         host: '127.0.0.1',
         source: 'process',
+        ...(m.pid !== undefined ? { pid: m.pid } : {}),
       });
     }
   }

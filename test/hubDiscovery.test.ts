@@ -102,6 +102,33 @@ test('parseProcessCandidates handles single JSON object and deduplicates by host
   assert.equal(dedupped[0].csrfToken, 'token-match', 'Should keep higher-ranked match over bare on port conflict');
 });
 
+test('parseProcessCandidates carries the pid from ps columns and from Get-CimInstance ProcessId', () => {
+  const psStdout = `
+  PID  PPID COMMAND
+ 1001     1 /home/user/.gemini/bin/agy --hub --hub-port=38065 --app_data_dir=antigravity --csrf_token=csrf-bare
+ 1002     1 /home/user/.gemini/bin/agy --hub --hub-port=40627 --app_data_dir=antigravity --csrf_token=csrf-match --add-dir=/home/user/projects/my-app
+`;
+  const fromPs = parseProcessCandidates(psStdout, ['/home/user/projects/my-app']);
+  assert.equal(fromPs[0].port, 40627);
+  assert.equal(fromPs[0].pid, 1002, 'pid comes from the leading ps column');
+  assert.equal(fromPs[1].pid, 1001);
+
+  const jsonStdout = JSON.stringify([
+    {
+      ProcessId: 501,
+      CommandLine: 'C:\\Users\\user\\.gemini\\bin\\agy.exe --hub --hub-port=39001 --app_data_dir=antigravity --csrf_token=win-token',
+    },
+  ]);
+  const fromJson = parseProcessCandidates(jsonStdout, []);
+  assert.equal(fromJson[0].port, 39001);
+  assert.equal(fromJson[0].pid, 501, 'pid comes from the ProcessId field, not from the command line text');
+
+  // A line with no leading pid still yields an endpoint, just without pid.
+  const noPid = parseProcessCandidates('/bin/agy --hub --hub-port=45000 --app_data_dir=antigravity --csrf_token=t', []);
+  assert.equal(noPid[0].port, 45000);
+  assert.equal(noPid[0].pid, undefined);
+});
+
 test('discoverHubEndpoints prefers valid extension exports first', async () => {
   const deps: HubDiscoveryDeps = {
     extensionExports: {
