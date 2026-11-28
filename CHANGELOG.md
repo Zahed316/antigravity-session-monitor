@@ -4,6 +4,13 @@ All notable changes to GravityWatch for Antigravity will be documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-11-29
+
+### Fixed
+
+- **Restart Backend** no longer reports `no hub backend process detected` on hubs started outside a `daemon/hub_*.json` file: the process scan now keeps the hub PID, and the command re-discovers before giving up.
+- **Restart Backend** works on Windows: the backend is stopped with `taskkill /PID <pid> /T /F` instead of the POSIX-only `kill`.
+
 ## [0.2.2] - 2026-11-29
 
 ### Changed

@@ -6,7 +6,7 @@
 
 Read-only live status bar and bottom panel for Antigravity session context windows, subagent token rollups, and 5h/weekly quota pools — plus optional multi-account quota monitoring and opt-in account switching.
 
-[![Marketplace](https://img.shields.io/badge/VS_Code_Marketplace-0.2.2-007ACC?logo=visualstudiocode)](https://marketplace.visualstudio.com/items?itemName=Zahed-r.antigravity-session-monitor)
+[![Marketplace](https://img.shields.io/badge/VS_Code_Marketplace-0.2.3-007ACC?logo=visualstudiocode)](https://marketplace.visualstudio.com/items?itemName=Zahed-r.antigravity-session-monitor)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/Zahed316/antigravity-session-monitor/blob/main/LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/Zahed316/antigravity-session-monitor?style=flat)](https://github.com/Zahed316/antigravity-session-monitor/stargazers)
 
@@ -32,7 +32,7 @@ It is strictly read-only and 100% local: it never patches the host extension, ne
 From the VS Code Marketplace, search for **GravityWatch for Antigravity** (publisher `Zahed-r`), or install a packaged VSIX directly:
 
 ```sh
-code --install-extension antigravity-session-monitor-0.2.2.vsix
+code --install-extension antigravity-session-monitor-0.2.3.vsix
 ```
 
 Requires VS Code 1.99+.
@@ -89,7 +89,7 @@ All commands live under the **Antigravity Monitor** category and are available f
 
 ## Status
 
-**0.2.2 — experimental.** One maintainer, early days. Antigravity's data layouts are undocumented and may change between its releases, which can break parsing until GravityWatch catches up. File an issue if it does.
+**0.2.3 — experimental.** One maintainer, early days. Antigravity's data layouts are undocumented and may change between its releases, which can break parsing until GravityWatch catches up. File an issue if it does.
 
 ## Trademark
 
