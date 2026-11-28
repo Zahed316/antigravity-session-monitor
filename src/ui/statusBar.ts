@@ -74,15 +74,8 @@ export function formatResetCountdown(resetTime: string | null, isReady: boolean,
   const totalMin = Math.ceil(diffMs / 60_000);
   const hours = Math.floor(totalMin / 60);
   const mins = totalMin % 60;
-  if (hours > 24) {
-    const days = Math.floor(hours / 24);
-    const remH = hours % 24;
-    return `Resets in ${days}d ${remH}h`;
-  }
-  if (hours > 0) {
-    return `Resets in ${hours}h ${mins}m`;
-  }
-  return `Resets in ${mins}m`;
+  // Always total hours: a weekly window reads "Resets in 168h 0m", never a bare days count.
+  return hours > 0 ? `Resets in ${hours}h ${mins}m` : `Resets in ${mins}m`;
 }
 
 export function formatRemainingPct(w: QuotaWindow): string {

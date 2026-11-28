@@ -1354,10 +1354,187 @@ describe('MonitorService Orchestrator', () => {
 
     await service.refreshQuotaNow();
     endpoints = [first];
-    await service.refreshNow();
+    await service.refreshNow(true);
 
     assert.deepStrictEqual(catalogPorts, [first.port], 'stale quota endpoint falls back to endpoints[0]');
     assert.strictEqual(service.getState().hubPort, first.port);
     service.dispose();
+  });
+
+  it('13. pollQuota re-discovers endpoints when a cached endpoint starts failing or going offline', async () => {
+    const staleEp: HubEndpoint = { port: 41011, csrfToken: 'a', host: '127.0.0.1', source: 'exports' };
+    const freshEp: HubEndpoint = { port: 41012, csrfToken: 'b', host: '127.0.0.1', source: 'process' };
+    let discoverCalls = 0;
+    let staleFailing = false;
+
+    const service = new MonitorService({
+      localReader: {
+        read: async () => ({ summaries: [], callsById: new Map(), lastConversationId: null }),
+        flushCache: async () => {},
+        clearMemoryCache: () => {},
+      } as any,
+      hubClient: {
+        fetchQuota: async (ep: HubEndpoint) => {
+          if (ep.port === staleEp.port && staleFailing) {
+            return createMockQuota('offline');
+          }
+          return createMockQuota('online');
+        },
+        fetchTrajectories: async () => new Map(),
+        fetchModelCatalog: async () => [],
+        fetchGeneratorMetadata: async () => [],
+      } as any,
+      discoverEndpoints: async () => {
+        discoverCalls++;
+        return discoverCalls === 1 ? [staleEp] : [freshEp];
+      },
+      workspacePaths: ['/w'],
+    });
+
+    await service.refreshQuotaNow();
+    assert.strictEqual(discoverCalls, 1);
+    assert.strictEqual(service.getState().hubPort, staleEp.port);
+
+    staleFailing = true;
+    await service.refreshQuotaNow();
+    assert.strictEqual(discoverCalls, 2, 're-discovers when cached endpoint goes offline');
+    assert.strictEqual(service.getState().hubPort, freshEp.port);
+    assert.strictEqual(service.getState().quota.status, 'online');
+    service.dispose();
+  });
+
+  it('14. refreshQuotaNow(true) forces endpoint re-discovery even when cached endpoint is online', async () => {
+    const ep1: HubEndpoint = { port: 41021, csrfToken: 'a', host: '127.0.0.1', source: 'exports' };
+    const ep2: HubEndpoint = { port: 41022, csrfToken: 'b', host: '127.0.0.1', source: 'process' };
+    let discoverCalls = 0;
+
+    const service = new MonitorService({
+      localReader: {
+        read: async () => ({ summaries: [], callsById: new Map(), lastConversationId: null }),
+        flushCache: async () => {},
+        clearMemoryCache: () => {},
+      } as any,
+      hubClient: {
+        fetchQuota: async () => createMockQuota('online'),
+        fetchTrajectories: async () => new Map(),
+        fetchModelCatalog: async () => [],
+        fetchGeneratorMetadata: async () => [],
+      } as any,
+      discoverEndpoints: async () => {
+        discoverCalls++;
+        return discoverCalls === 1 ? [ep1] : [ep2];
+      },
+      workspacePaths: ['/w'],
+    });
+
+    await service.refreshQuotaNow();
+    assert.strictEqual(discoverCalls, 1);
+    assert.strictEqual(service.getState().hubPort, ep1.port);
+
+    await service.refreshQuotaNow(true);
+    assert.strictEqual(discoverCalls, 2, 'forceRediscover clears cached endpoints');
+    assert.strictEqual(service.getState().hubPort, ep2.port);
+    service.dispose();
+  });
+
+  it('15. performRefresh reuses cached discoveredEndpoints when non-empty', async () => {
+    const ep: HubEndpoint = { port: 41031, csrfToken: 'a', host: '127.0.0.1', source: 'exports' };
+    let discoverCalls = 0;
+
+    const service = new MonitorService({
+      localReader: {
+        read: async () => ({ summaries: [], callsById: new Map(), lastConversationId: null }),
+        flushCache: async () => {},
+        clearMemoryCache: () => {},
+      } as any,
+      hubClient: {
+        fetchQuota: async () => createMockQuota('online'),
+        fetchTrajectories: async () => new Map(),
+        fetchModelCatalog: async () => [],
+        fetchGeneratorMetadata: async () => [],
+      } as any,
+      discoverEndpoints: async () => {
+        discoverCalls++;
+        return [ep];
+      },
+      workspacePaths: ['/w'],
+    });
+
+    await service.refreshNow();
+    assert.strictEqual(discoverCalls, 1);
+
+    await service.refreshNow();
+    assert.strictEqual(discoverCalls, 1, 'subsequent refreshNow reuses cached discoveredEndpoints');
+
+    await service.refreshNow(true);
+    assert.strictEqual(discoverCalls, 2, 'refreshNow(true) forces endpoint re-discovery');
+    service.dispose();
+  });
+
+  it('16. scheduleResetAlarm fires after resetTime + 2s when started and clears on dispose', async () => {
+    const ep: HubEndpoint = { port: 41041, csrfToken: 'a', host: '127.0.0.1', source: 'exports' };
+    const nowMs = Date.parse('2026-11-14T04:00:00Z');
+    const resetIso = '2026-11-14T04:05:00Z';
+    let quotaCalls = 0;
+    const timeouts = new Map<number, { fn: () => void; ms: number }>();
+    const clearedTimeouts: number[] = [];
+    let nextId = 1;
+
+    const fakeTimers: NonNullable<MonitorServiceDeps['timerFactory']> = {
+      setTimeout: (fn, ms) => {
+        const id = nextId++;
+        timeouts.set(id, { fn, ms: ms ?? 0 });
+        return id;
+      },
+      clearTimeout: (id) => {
+        timeouts.delete(id as number);
+        clearedTimeouts.push(id as number);
+      },
+      setInterval: () => nextId++,
+      clearInterval: () => {},
+    };
+
+    const service = new MonitorService({
+      localReader: {
+        read: async () => ({ summaries: [], callsById: new Map(), lastConversationId: null }),
+        flushCache: async () => {},
+        clearMemoryCache: () => {},
+      } as any,
+      hubClient: {
+        fetchQuota: async () => {
+          quotaCalls++;
+          const q = createMockQuota('online');
+          q.pools.gemini.fiveHour!.resetTime = resetIso;
+          q.pools.nonGoogle.fiveHour!.resetTime = '2026-11-14T04:30:00Z';
+          return q;
+        },
+        fetchTrajectories: async () => new Map(),
+        fetchModelCatalog: async () => [],
+        fetchGeneratorMetadata: async () => [],
+      } as any,
+      discoverEndpoints: async () => [ep],
+      workspacePaths: ['/w'],
+      now: () => nowMs,
+      timerFactory: fakeTimers,
+      watchFactory: () => null,
+    });
+
+    await service.start();
+    assert.strictEqual(quotaCalls, 1);
+    assert.strictEqual(timeouts.size, 1);
+    const [firstId, firstEntry] = Array.from(timeouts.entries())[0];
+    assert.strictEqual(firstEntry.ms, 5 * 60 * 1000 + 2000, 'schedules at earliest resetTime + 2s');
+
+    // Firing the alarm triggers refreshQuotaNow() and schedules the next alarm.
+    timeouts.delete(firstId);
+    firstEntry.fn();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(quotaCalls, 2);
+    assert.strictEqual(timeouts.size, 1);
+    const secondId = Array.from(timeouts.keys())[0];
+
+    service.dispose();
+    assert.ok(clearedTimeouts.includes(secondId), 'dispose clears pending resetAlarmTimer');
+    assert.strictEqual(timeouts.size, 0);
   });
 });

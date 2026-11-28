@@ -27,7 +27,7 @@ import {
   type SessionNode,
 } from './types.ts';
 
-const WATCH_DEBOUNCE_MS = 500;
+const WATCH_DEBOUNCE_MS = 1500;
 const MAX_IDLE_SUBAGENT_METADATA_FETCH = 25;
 const ANONYMOUS_ACCOUNT_KEY = '__anonymous__';
 
@@ -171,6 +171,7 @@ export class MonitorService {
   private lastCapturedEmail: string | null = null;
   private quotaSeq = 0;
   private quotaInFlightPromise: Promise<void> | null = null;
+  private resetAlarmTimer: any = null;
   private watchers: Array<{ close(): void }> = [];
 
   private inFlight: Promise<void> | null = null;
@@ -397,9 +398,12 @@ export class MonitorService {
     }, intervalMs);
   }
 
-  public async refreshQuotaNow(): Promise<void> {
+  public async refreshQuotaNow(forceRediscover = false): Promise<void> {
     if (this.disposed) {
       return;
+    }
+    if (forceRediscover) {
+      this.discoveredEndpoints = [];
     }
     // An overlapping poll must not double-fetch the hubs, but its caller still has to wait for
     // the in-flight poll's emit, so share the promise instead of early-returning.
@@ -414,6 +418,7 @@ export class MonitorService {
   }
 
   private async pollQuota(): Promise<void> {
+    const hadCachedEndpoints = this.discoveredEndpoints.length > 0;
     let endpoints = this.discoveredEndpoints;
     if (endpoints.length === 0) {
       try {
@@ -424,19 +429,32 @@ export class MonitorService {
       this.discoveredEndpoints = endpoints;
     }
 
-    // Every hub answers, but a lagging hub serves its own cached window, so rank all of them.
-    const results: Array<{ endpoint: HubEndpoint; snapshot: QuotaSnapshot }> = [];
-    for (const ep of endpoints) {
-      try {
-        results.push({ endpoint: ep, snapshot: await this.hubClient.fetchQuota(ep, this.now()) });
-      } catch {
-        // Discovery can list a hub that already exited; skip it.
+    const fetchFromEndpoints = async (list: HubEndpoint[]) => {
+      // Every hub answers, but a lagging hub serves its own cached window, so rank all of them.
+      const out: Array<{ endpoint: HubEndpoint; snapshot: QuotaSnapshot }> = [];
+      for (const ep of list) {
+        try {
+          out.push({ endpoint: ep, snapshot: await this.hubClient.fetchQuota(ep, this.now()) });
+        } catch {
+          // Discovery can list a hub that already exited; skip it.
+        }
       }
-    }
+      const selected = selectFreshQuota(out.map((r) => r.snapshot));
+      // Matched by snapshot identity, so endpoint order never has to line up with result order.
+      return out.find((r) => r.snapshot === selected) ?? null;
+    };
 
-    const selected = selectFreshQuota(results.map((r) => r.snapshot));
-    // Matched by snapshot identity, so endpoint order never has to line up with result order.
-    const winner = results.find((r) => r.snapshot === selected) ?? null;
+    let winner = await fetchFromEndpoints(endpoints);
+    // Cached endpoints can go stale after a backend restart or workspace change; re-discover once.
+    if (hadCachedEndpoints && (!winner || winner.snapshot.status !== 'online')) {
+      try {
+        endpoints = await this.discoverEndpoints({ workspacePaths: this.workspacePaths });
+      } catch {
+        endpoints = [];
+      }
+      this.discoveredEndpoints = endpoints;
+      winner = await fetchFromEndpoints(endpoints);
+    }
 
     // Only an online result replaces the snapshot; an all-offline poll keeps the last good one,
     // flagged stale so the UI never presents a frozen number as live.
@@ -452,6 +470,9 @@ export class MonitorService {
       this.diagnostics.hubPort = winner.endpoint.port;
       this.diagnostics.hubSource = winner.endpoint.source;
       this.state.diagnostics = { ...this.diagnostics };
+      if (this.started && !this.disposed) {
+        this.scheduleResetAlarm(winner.snapshot);
+      }
       await this.handleAccountPoll(winner.endpoint, winner.snapshot);
     } else {
       this.quotaEndpoint = null;
@@ -469,6 +490,36 @@ export class MonitorService {
 
     // Emitted on every path so the UI still hears about all-offline and no-endpoint polls.
     this.onDidUpdateState?.(this.state);
+  }
+
+  private scheduleResetAlarm(snapshot: QuotaSnapshot): void {
+    if (this.resetAlarmTimer !== null) {
+      this.timerFactory.clearTimeout(this.resetAlarmTimer);
+      this.resetAlarmTimer = null;
+    }
+    const nowMs = this.now();
+    let earliestMs: number | null = null;
+    for (const pool of [snapshot.pools.gemini, snapshot.pools.nonGoogle]) {
+      if (!pool) {
+        continue;
+      }
+      for (const w of [pool.fiveHour, pool.weekly]) {
+        if (!w?.resetTime) {
+          continue;
+        }
+        const parsed = Date.parse(w.resetTime);
+        if (Number.isFinite(parsed) && parsed > nowMs && (earliestMs === null || parsed < earliestMs)) {
+          earliestMs = parsed;
+        }
+      }
+    }
+    if (earliestMs !== null) {
+      const delayMs = Math.min(Math.max(1000, earliestMs - nowMs + 2000), 24 * 60 * 60 * 1000);
+      this.resetAlarmTimer = this.timerFactory.setTimeout(() => {
+        this.resetAlarmTimer = null;
+        void this.refreshQuotaNow();
+      }, delayMs);
+    }
   }
 
   /** Resolves the active identity for an online poll and drives account/history/alert/vault hooks. */
@@ -626,12 +677,15 @@ export class MonitorService {
       // 1. Read local SQLite telemetry
       const localSnapshot: LocalSnapshot = await this.localReader.read(forceRescan);
 
-      // 2. Discover Hub endpoints
-      let endpoints: HubEndpoint[] = [];
-      try {
-        endpoints = await this.discoverEndpoints({ workspacePaths: this.workspacePaths });
-      } catch {
-        endpoints = [];
+      // 2. Discover Hub endpoints (reuse cached endpoints unless empty or forced)
+      let endpoints: HubEndpoint[] = this.discoveredEndpoints;
+      if (endpoints.length === 0 || forceRescan) {
+        try {
+          endpoints = await this.discoverEndpoints({ workspacePaths: this.workspacePaths });
+        } catch {
+          endpoints = [];
+        }
+        this.discoveredEndpoints = endpoints;
       }
 
       // 3. Trajectories on the telemetry cadence; quota keeps whatever the quota poll last found.
@@ -650,8 +704,6 @@ export class MonitorService {
         activeEndpoint =
           endpoints.find((e) => e.host === quotaHub?.host && e.port === quotaHub.port) ?? endpoints[0];
       }
-
-      this.discoveredEndpoints = endpoints;
 
       const hubStatus =
         endpoints.length === 0
@@ -915,6 +967,11 @@ export class MonitorService {
     if (this.watchDebounceTimer !== null) {
       this.timerFactory.clearTimeout(this.watchDebounceTimer);
       this.watchDebounceTimer = null;
+    }
+
+    if (this.resetAlarmTimer !== null) {
+      this.timerFactory.clearTimeout(this.resetAlarmTimer);
+      this.resetAlarmTimer = null;
     }
 
     for (const watcher of this.watchers) {

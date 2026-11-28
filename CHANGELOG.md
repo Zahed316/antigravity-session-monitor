@@ -4,6 +4,13 @@ All notable changes to GravityWatch for Antigravity will be documented in this f
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-11-29
+
+### Changed
+
+- Overview quota rows and the Multi-Account Quota Matrix now show reset countdowns in total hours past one day (`Resets in 48h 3m`, never `2d 0h`).
+- Each Quota Matrix cell now shows its Next reset date, with the countdown in the cell tooltip, matching the Overview row.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

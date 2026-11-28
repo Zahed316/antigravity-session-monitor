@@ -7,6 +7,9 @@ export interface SecretStorageAdapter {
 
 export interface VaultIdeState {
   oauthToken?: string;
+  refreshToken?: string;
+  expirySeconds?: number;
+  idToken?: string;
   userStatus?: string;
   profileUrl?: string;
 }
@@ -25,7 +28,7 @@ export type VaultExecFileAsync = (
   options?: { env?: Record<string, string>; input?: string },
 ) => Promise<{ stdout: string; stderr: string }>;
 
-export type VaultReadIdeState = () => Promise<VaultIdeState | null> | VaultIdeState | null;
+export type VaultReadIdeState = (email?: string) => Promise<VaultIdeState | null> | VaultIdeState | null;
 
 export type VaultWhich = (cmd: string) => Promise<string | null> | string | null;
 
@@ -34,6 +37,7 @@ export interface TokenVaultDeps {
   platform: NodeJS.Platform;
   execFileAsync?: VaultExecFileAsync;
   readIdeState?: VaultReadIdeState;
+  readFallbackIdeState?: VaultReadIdeState;
   which?: VaultWhich;
   now?: () => number;
 }
@@ -161,7 +165,7 @@ export function extractEmailFromCredentialBlob(blobBase64: string): string | nul
  * `userStatus` JSON first, then the `oauthToken` (JWT, JSON credential, raw).
  */
 export function extractEmailFromIdeState(ideState: VaultIdeState): string | null {
-  const { userStatus, oauthToken } = ideState;
+  const { userStatus, oauthToken, idToken } = ideState;
   if (userStatus) {
     const status = parseJsonObject(userStatus);
     if (status) {
@@ -178,10 +182,20 @@ export function extractEmailFromIdeState(ideState: VaultIdeState): string | null
       if (fromLoose) {
         return fromLoose;
       }
+      const trimmedStatus = userStatus.trim();
+      if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmedStatus) && trimmedStatus.length >= 4) {
+        const fromDecoded = emailFromLooseString(Buffer.from(trimmedStatus, 'base64').toString('binary'));
+        if (fromDecoded) {
+          return fromDecoded;
+        }
+      }
     }
   }
-  if (oauthToken) {
-    const trimmed = oauthToken.trim();
+  for (const tokenCandidate of [oauthToken, idToken]) {
+    if (!tokenCandidate) {
+      continue;
+    }
+    const trimmed = tokenCandidate.trim();
     if (looksLikeJwt(trimmed)) {
       const fromJwt = extractEmailFromJwt(trimmed);
       if (fromJwt) {
@@ -275,8 +289,19 @@ const WIN32_CREDMAN_SCRIPT = [
  * never receives base64-of-token while other paths see the raw token (I3).
  */
 export function keyringPayloadFor(record: VaultCredentialRecord): string {
-  if (record.ideState?.oauthToken) {
-    return record.ideState.oauthToken;
+  const ide = record.ideState;
+  if (ide?.oauthToken) {
+    if (ide.refreshToken || ide.expirySeconds !== undefined || ide.idToken) {
+      return JSON.stringify({
+        token: {
+          access_token: ide.oauthToken,
+          ...(ide.refreshToken ? { refresh_token: ide.refreshToken } : {}),
+          ...(ide.expirySeconds !== undefined ? { expiry: ide.expirySeconds } : {}),
+        },
+        ...(ide.idToken ? { id_token: ide.idToken } : {}),
+      });
+    }
+    return ide.oauthToken;
   }
   if (record.blobBase64) {
     const token = Buffer.from(record.blobBase64, 'base64').toString('utf8');
@@ -292,6 +317,7 @@ export class TokenVaultService {
   private readonly platform: NodeJS.Platform;
   private readonly execFileAsync: VaultExecFileAsync | null;
   private readonly readIdeState: VaultReadIdeState | null;
+  private readonly readFallbackIdeState: VaultReadIdeState | null;
   private readonly which: VaultWhich;
   private readonly now: () => number;
 
@@ -300,6 +326,7 @@ export class TokenVaultService {
     this.platform = deps.platform;
     this.execFileAsync = deps.execFileAsync ?? null;
     this.readIdeState = deps.readIdeState ?? null;
+    this.readFallbackIdeState = deps.readFallbackIdeState ?? null;
     this.which = deps.which ?? (async () => null);
     this.now = deps.now ?? Date.now;
   }
@@ -384,17 +411,29 @@ export class TokenVaultService {
     if (!normalized) {
       return { captured: false, reason: 'invalid_email' };
     }
-    if (!this.readIdeState) {
+    if (!this.readIdeState && !this.readFallbackIdeState) {
       return { captured: false, reason: 'ide_state_unavailable' };
     }
     let ideState: VaultIdeState | null = null;
-    try {
-      ideState = (await this.readIdeState()) ?? null;
-    } catch {
-      ideState = null;
+    if (this.readIdeState) {
+      try {
+        ideState = (await this.readIdeState(normalized)) ?? null;
+      } catch {
+        ideState = null;
+      }
+    }
+    if (!ideState && this.readFallbackIdeState) {
+      try {
+        ideState = (await this.readFallbackIdeState(normalized)) ?? null;
+      } catch {
+        ideState = null;
+      }
     }
     if (!ideState) {
-      return { captured: false, reason: 'no_active_credential' };
+      return {
+        captured: false,
+        reason: this.readIdeState ? 'no_active_credential' : 'ide_state_unavailable',
+      };
     }
     const embedded = extractEmailFromIdeState(ideState);
     if (!embedded) {

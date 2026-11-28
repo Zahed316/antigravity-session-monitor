@@ -130,6 +130,7 @@ export class BottomPanelController {
   private expandedIds = new Set<string>();
   private breakdownOpen = false;
   private openHelpIds = new Set<string>();
+  private helpLang: 'en' | 'fa' = 'en';
   private expandedLists = new Set<string>();
   private layout: PanelLayoutState;
   private lastPushedBodyHtml: string | null = null;
@@ -161,6 +162,7 @@ export class BottomPanelController {
       expandedIds: this.expandedIds,
       breakdownOpen: this.breakdownOpen,
       openHelpIds: this.openHelpIds,
+      helpLang: this.helpLang,
       expandedLists: this.expandedLists,
       layout: this.layout,
       accountSearch: this.accountSearch,
@@ -287,6 +289,9 @@ export class BottomPanelController {
       } else {
         this.openHelpIds.delete(message.helpId);
       }
+      this.pushCurrentBody();
+    } else if (message.type === 'toggleHelpLang') {
+      this.helpLang = this.helpLang === 'fa' ? 'en' : 'fa';
       this.pushCurrentBody();
     } else if (message.type === 'toggleTabCollapse' && DEFAULT_TAB_ORDER.includes(message.tab)) {
       const tab = message.tab as PanelTabId;

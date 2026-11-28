@@ -161,6 +161,12 @@ test('extractEmailFromIdeState returns null when nothing carries an email', () =
   assert.equal(extractEmailFromIdeState({}), null);
 });
 
+test('extractEmailFromIdeState decodes base64-encoded userStatus when loose scan fails', () => {
+  const rawBinary = `\x38\x01\x1a${String.fromCharCode(A_EMAIL.length)}${A_EMAIL}`;
+  const b64 = Buffer.from(rawBinary, 'binary').toString('base64');
+  assert.equal(extractEmailFromIdeState({ userStatus: b64 }), A_EMAIL);
+});
+
 // ---------- capture + anti-contamination guard ----------
 
 test('captureActiveCredential stores a matching credential and updates the index', async () => {
@@ -203,6 +209,46 @@ test('captureActiveCredential without a readIdeState reader is unsupported', asy
   const h = makeService({ readIdeState: null });
   const result = await h.service.captureActiveCredential(A_EMAIL);
   assert.deepEqual(result, { captured: false, reason: 'ide_state_unavailable' });
+});
+
+test('captureActiveCredential uses readFallbackIdeState when readIdeState is null or returns null', async () => {
+  const secrets = new MockSecrets();
+  const fromNullPrimary = new TokenVaultService({
+    secrets,
+    platform: 'linux',
+    readFallbackIdeState: async (email) => (email === A_EMAIL ? ideStateFor(A_EMAIL) : null),
+  });
+  assert.deepEqual(await fromNullPrimary.captureActiveCredential(A_EMAIL), { captured: true });
+
+  const secrets2 = new MockSecrets();
+  const fromEmptyPrimary = new TokenVaultService({
+    secrets: secrets2,
+    platform: 'linux',
+    readIdeState: async () => null,
+    readFallbackIdeState: async (email) => (email === A_EMAIL ? ideStateFor(A_EMAIL) : null),
+  });
+  assert.deepEqual(await fromEmptyPrimary.captureActiveCredential(A_EMAIL), { captured: true });
+
+  const bothNullNoPrimary = new TokenVaultService({
+    secrets: new MockSecrets(),
+    platform: 'linux',
+    readFallbackIdeState: async () => null,
+  });
+  assert.deepEqual(await bothNullNoPrimary.captureActiveCredential(A_EMAIL), {
+    captured: false,
+    reason: 'ide_state_unavailable',
+  });
+
+  const bothNullWithPrimary = new TokenVaultService({
+    secrets: new MockSecrets(),
+    platform: 'linux',
+    readIdeState: async () => null,
+    readFallbackIdeState: async () => null,
+  });
+  assert.deepEqual(await bothNullWithPrimary.captureActiveCredential(A_EMAIL), {
+    captured: false,
+    reason: 'no_active_credential',
+  });
 });
 
 test('getCredential returns a stored matching record without purging', async () => {
@@ -409,6 +455,36 @@ test('keyringPayloadFor returns one canonical raw payload for blobBase64 and ide
   assert.equal(fromIdeState, token, 'ideState token used verbatim');
   assert.equal(fromBlob, fromIdeState, 'both record shapes yield the SAME payload class (no double wrapping)');
   assert.equal(keyringPayloadFor({ userName: A_EMAIL, persist: 1, updatedAt: 1 }), '', 'empty record yields empty payload');
+});
+
+test('keyringPayloadFor emits structured JSON when refreshToken/expirySeconds/idToken are present and raw token otherwise', () => {
+  const structured = keyringPayloadFor({
+    userName: A_EMAIL,
+    persist: 1,
+    updatedAt: 1,
+    ideState: {
+      oauthToken: 'acc-1',
+      refreshToken: 'ref-1',
+      expirySeconds: 1700000000,
+      idToken: 'id-1',
+    },
+  });
+  assert.deepEqual(JSON.parse(structured), {
+    token: {
+      access_token: 'acc-1',
+      refresh_token: 'ref-1',
+      expiry: 1700000000,
+    },
+    id_token: 'id-1',
+  });
+
+  const raw = keyringPayloadFor({
+    userName: A_EMAIL,
+    persist: 1,
+    updatedAt: 1,
+    ideState: { oauthToken: 'acc-1' },
+  });
+  assert.equal(raw, 'acc-1');
 });
 
 // ---------- delete / clearAll ----------

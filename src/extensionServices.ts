@@ -27,6 +27,7 @@ export interface CoreServiceDeps {
   execFileAsync: VaultExecFileAsync;
   isStandaloneIde: boolean;
   standaloneIdeInfo: StandaloneIdeInfo | null;
+  fallbackStateDbPath?: string | null;
   workspacePaths: string[];
   env: NodeJS.ProcessEnv;
   getActiveEmail: () => string | null;
@@ -57,8 +58,8 @@ export async function createCoreServices(deps: CoreServiceDeps): Promise<CoreSer
   const historyStore = new QuotaHistoryStore(deps.globalStorageDir);
   // Full vault deps via the tested factory (accounts/vaultWiring.ts): a real
   // PATH-aware which, execFileAsync, and readIdeState only when the standalone
-  // IDE's state.vscdb exists. Plain VS Code hosts stay a clean
-  // `ide_state_unavailable` (no VS Code credential reader exists).
+  // IDE's state.vscdb exists. Plain VS Code hosts fall back to OS keyring or
+  // standalone state.vscdb when present, else `ide_state_unavailable`.
   const vaultService = new TokenVaultService(
     createTokenVaultDeps({
       secrets: deps.secrets,
@@ -66,6 +67,7 @@ export async function createCoreServices(deps: CoreServiceDeps): Promise<CoreSer
       execFileAsync: deps.execFileAsync,
       isStandaloneIde: deps.isStandaloneIde,
       standaloneStateDbPath: deps.standaloneIdeInfo?.stateDbPath ?? null,
+      ...(deps.fallbackStateDbPath !== undefined ? { fallbackStateDbPath: deps.fallbackStateDbPath } : {}),
       ...(deps.now ? { now: deps.now } : {}),
     }),
   );

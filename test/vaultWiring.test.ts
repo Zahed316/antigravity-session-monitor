@@ -8,6 +8,7 @@ import type * as nodeSqlite from 'node:sqlite';
 import {
   createTokenVaultDeps,
   createKeyringVerifier,
+  parseKeyringSecretToIdeState,
   readKeyringEntry,
   resolveCommandPath,
 } from '../src/accounts/vaultWiring.ts';
@@ -48,6 +49,7 @@ class MockSecrets implements SecretStorageAdapter {
 interface ExecCall {
   file: string;
   args: string[];
+  options?: { env?: Record<string, string>; input?: string };
 }
 
 function execRecorder(stdoutByFile: Record<string, string | Error> = {}): {
@@ -55,8 +57,8 @@ function execRecorder(stdoutByFile: Record<string, string | Error> = {}): {
   execFileAsync: VaultExecFileAsync;
 } {
   const calls: ExecCall[] = [];
-  const execFileAsync: VaultExecFileAsync = async (file, args) => {
-    calls.push({ file, args: [...args] });
+  const execFileAsync: VaultExecFileAsync = async (file, args, options) => {
+    calls.push({ file, args: [...args], options });
     const outcome = stdoutByFile[file];
     if (outcome instanceof Error) {
       throw outcome;
@@ -205,8 +207,16 @@ test('readKeyringEntry strips only the reader trailing newline and fails closed'
   const failing = execRecorder({ security: new Error('entry not found') });
   assert.equal(await readKeyringEntry('darwin', failing.execFileAsync, A_EMAIL), null);
 
-  // Windows CredMan has no reader yet: null keeps the switch on the official-login fallback.
-  assert.equal(await readKeyringEntry('win32', execRecorder().execFileAsync, A_EMAIL), null);
+  const win = execRecorder({ 'powershell.exe': `${TOKEN}\r\n` });
+  assert.equal(await readKeyringEntry('win32', win.execFileAsync, A_EMAIL), TOKEN);
+  assert.equal(win.calls[0]!.file, 'powershell.exe');
+  assert.deepEqual(win.calls[0]!.args, ['-NoProfile', '-NonInteractive', '-Command', '-']);
+  assert.equal(win.calls[0]!.options?.env?.GW_VAULT_TARGET, 'gemini:antigravity');
+  assert.equal(win.calls[0]!.options?.env?.GW_VAULT_USER, A_EMAIL);
+  assert.ok(win.calls[0]!.options?.input?.includes('CredReadW'));
+
+  const winFailing = execRecorder({ 'powershell.exe': new Error('not found') });
+  assert.equal(await readKeyringEntry('win32', winFailing.execFileAsync, A_EMAIL), null);
 });
 
 function makeVerifierHarness(overrides: {
@@ -265,4 +275,78 @@ test('keyring verifier fails closed on reader failure, no target, or missing rec
 test('keyring verifier accepts a blobBase64-only record: the re-read raw token matches the decoded payload', async () => {
   const h = makeVerifierHarness({ platform: 'darwin', record: recordWithBlob() });
   assert.equal(await h.verifier(), true, 'blobBase64 must decode to the same raw payload (I3 canonical form)');
+});
+
+// ---------- parseKeyringSecretToIdeState + fallback capture ----------
+
+test('parseKeyringSecretToIdeState maps structured JSON and raw tokens', () => {
+  const structured = JSON.stringify({
+    token: { access_token: 'acc-1', refresh_token: 'ref-1', expiry: 1700000000 },
+    id_token: 'id-1',
+  });
+  assert.deepEqual(parseKeyringSecretToIdeState(structured), {
+    oauthToken: 'acc-1',
+    refreshToken: 'ref-1',
+    expirySeconds: 1700000000,
+    idToken: 'id-1',
+  });
+
+  assert.deepEqual(
+    parseKeyringSecretToIdeState(JSON.stringify({ access_token: 'acc-2', refresh_token: 'ref-2' })),
+    { oauthToken: 'acc-2', refreshToken: 'ref-2' },
+  );
+
+  assert.deepEqual(parseKeyringSecretToIdeState(TOKEN), { oauthToken: TOKEN });
+  assert.equal(parseKeyringSecretToIdeState('   '), null);
+});
+
+test('deps factory: non-standalone host captures from OS keyring via readFallbackIdeState', async () => {
+  const jwtHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+  const jwtPayload = Buffer.from(JSON.stringify({ sub: '1', email: A_EMAIL })).toString('base64url');
+  const jwt = `${jwtHeader}.${jwtPayload}.sig`;
+  const keyringJson = JSON.stringify({
+    token: { access_token: 'acc-vscode', refresh_token: 'ref-vscode', expiry: 1700000123 },
+    id_token: jwt,
+  });
+  const { execFileAsync } = execRecorder({ 'secret-tool': `${keyringJson}\n` });
+  const secrets = new MockSecrets();
+  const service = new TokenVaultService(
+    createTokenVaultDeps({
+      secrets,
+      platform: 'linux',
+      execFileAsync,
+      isStandaloneIde: false,
+      standaloneStateDbPath: null,
+    }),
+  );
+  const caps = await service.getCapabilities();
+  assert.equal(caps.standaloneDbSupported, false);
+  const result = await service.captureActiveCredential(A_EMAIL);
+  assert.deepEqual(result, { captured: true });
+  const { record } = await service.getCredential(A_EMAIL);
+  assert.equal(record?.ideState?.oauthToken, 'acc-vscode');
+  assert.equal(record?.ideState?.refreshToken, 'ref-vscode');
+});
+
+test('deps factory: non-standalone host falls back to fallbackStateDbPath when keyring has no credential', async () => {
+  const dir = makeTempDir();
+  const dbPath = path.join(dir, 'state.vscdb');
+  await makeStateDb(dbPath, [
+    { key: USER_STATUS_STATE_KEY, value: Buffer.from(encodeUnifiedUserStatus(A_EMAIL), 'binary') },
+  ]);
+  const { execFileAsync } = execRecorder({ 'secret-tool': new Error('not found') });
+  const secrets = new MockSecrets();
+  const service = new TokenVaultService(
+    createTokenVaultDeps({
+      secrets,
+      platform: 'linux',
+      execFileAsync,
+      isStandaloneIde: false,
+      standaloneStateDbPath: null,
+      fallbackStateDbPath: dbPath,
+    }),
+  );
+  assert.equal((await service.getCapabilities()).standaloneDbSupported, false);
+  const result = await service.captureActiveCredential(A_EMAIL);
+  assert.deepEqual(result, { captured: true });
 });

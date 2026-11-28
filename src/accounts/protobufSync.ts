@@ -186,22 +186,24 @@ export function decodeOAuthInfo(bytes: Uint8Array): DecodedOAuthInfo | null {
     return null;
   }
   let accessToken = '';
-  let refreshToken = '';
+  let f2Value: string | undefined;
+  let f3Value: string | undefined;
   let expirySeconds = 0n;
-  let idToken: string | undefined;
+  let f4Slice: Uint8Array | undefined;
   let isGcpTos = false;
   let email: string | undefined;
   for (const field of fields) {
     if (field.wireType === WIRE_LENGTH_DELIMITED) {
-      const value = decodeUtf8Slice(bytes, field.start, field.end);
       if (field.fieldNumber === 1) {
-        accessToken = value;
+        accessToken = decodeUtf8Slice(bytes, field.start, field.end);
       } else if (field.fieldNumber === 2) {
-        refreshToken = value;
+        f2Value = decodeUtf8Slice(bytes, field.start, field.end);
+      } else if (field.fieldNumber === 3) {
+        f3Value = decodeUtf8Slice(bytes, field.start, field.end);
       } else if (field.fieldNumber === 4) {
-        idToken = value;
+        f4Slice = bytes.subarray(field.start, field.end);
       } else if (field.fieldNumber === 6) {
-        email = value;
+        email = decodeUtf8Slice(bytes, field.start, field.end);
       }
     } else if (field.wireType === WIRE_VARINT && field.fieldNumber === 3) {
       expirySeconds = field.varint;
@@ -211,6 +213,24 @@ export function decodeOAuthInfo(bytes: Uint8Array): DecodedOAuthInfo | null {
   }
   if (accessToken === '') {
     return null;
+  }
+  let refreshToken: string;
+  let idToken: string | undefined;
+  if (f3Value !== undefined) {
+    // Real Antigravity OAuthTokenInfo: f2="Bearer", f3=refreshToken, f4=Timestamp{f1: expirySeconds}
+    refreshToken = f3Value;
+    if (f4Slice !== undefined) {
+      const tsFields = scanMessage(f4Slice, 0, f4Slice.length);
+      const tsSec = tsFields?.find((f) => f.fieldNumber === 1 && f.wireType === WIRE_VARINT);
+      if (tsSec) {
+        expirySeconds = tsSec.varint;
+      }
+    }
+  } else {
+    refreshToken = f2Value ?? '';
+    if (f4Slice !== undefined) {
+      idToken = Buffer.from(f4Slice).toString('utf8');
+    }
   }
   return {
     accessToken,
@@ -266,6 +286,46 @@ export function decodeUnifiedStateEntry(value: string | Uint8Array): DecodedUnif
     }
   }
   return payload === null ? null : { sentinelKey, payload };
+}
+
+/**
+ * Extracts the inner payload for `sentinelKey` from either a direct
+ * UnifiedStateSync entry or a base64-encoded `Topic` protobuf wrapper
+ * (`f1` repeated entries whose `f2` payload wraps `f1` base64-encoded bytes).
+ */
+export function decodeUnifiedStatePayload(value: string | Uint8Array, sentinelKey: string): Uint8Array | null {
+  const direct = decodeUnifiedStateEntry(value);
+  if (direct && direct.sentinelKey === sentinelKey) {
+    return direct.payload;
+  }
+  const b64Str = (typeof value === 'string' ? value : Buffer.from(value).toString('utf8')).trim();
+  if (!b64Str || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64Str)) {
+    return null;
+  }
+  const topicBytes = Buffer.from(b64Str, 'base64');
+  const topicFields = scanMessage(topicBytes, 0, topicBytes.length);
+  if (topicFields === null) {
+    return null;
+  }
+  for (const field of topicFields) {
+    if (field.fieldNumber !== 1 || field.wireType !== WIRE_LENGTH_DELIMITED) {
+      continue;
+    }
+    const entry = decodeUnifiedStateEntry(topicBytes.subarray(field.start, field.end));
+    if (!entry || entry.sentinelKey !== sentinelKey) {
+      continue;
+    }
+    const payloadFields = scanMessage(entry.payload, 0, entry.payload.length);
+    const f1 = payloadFields?.find((f) => f.fieldNumber === 1 && f.wireType === WIRE_LENGTH_DELIMITED);
+    if (f1) {
+      const f1Str = decodeUtf8Slice(entry.payload, f1.start, f1.end).trim();
+      if (f1Str.length >= 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(f1Str)) {
+        return new Uint8Array(Buffer.from(f1Str, 'base64'));
+      }
+    }
+    return entry.payload;
+  }
+  return null;
 }
 
 /** Encodes the full `antigravityUnifiedStateSync.oauthToken` ItemTable value. */

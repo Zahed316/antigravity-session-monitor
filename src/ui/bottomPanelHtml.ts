@@ -27,6 +27,7 @@ export interface PanelUiState {
   expandedIds?: ReadonlySet<string> | string[];
   breakdownOpen?: boolean;
   openHelpIds?: ReadonlySet<string> | string[];
+  helpLang?: 'en' | 'fa';
   expandedLists?: ReadonlySet<string> | string[];
   layout?: PanelLayoutState;
   accountSearch?: string;
@@ -40,12 +41,102 @@ interface HelpItem {
   desc: string;
 }
 
-interface HelpDefinition {
+interface HelpLocale {
   title: string;
   items: HelpItem[];
 }
 
+interface HelpDefinition extends HelpLocale {
+  fa?: HelpLocale;
+}
+
 const SECTION_HELP: Record<string, HelpDefinition> = {
+  'tab-overview': {
+    title: 'Overview Tab Guide',
+    items: [
+      {
+        term: 'Purpose',
+        desc: 'Live dashboard for your active account quota pools, workspace sessions, and unattached subagents.',
+      },
+      {
+        term: 'Scope & Refresh',
+        desc: 'Use the top-bar Scope toggle to switch between Current Workspace and All Workspaces, or click Refresh to poll immediately.',
+      },
+      {
+        term: 'Drag & Collapse',
+        desc: 'Drag tabs or section grips (⋮⋮) to reorder windows, and use ▾/▸ to collapse sections you do not need.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای تب نمای کلی (Overview)',
+      items: [
+        {
+          term: 'کاربرد',
+          desc: 'داشبورد زنده برای مشاهده سهمیه (Quota) اکانت فعال، لیست نشست‌ها (Sessions) و ساب‌ایجنت‌های بدون والد.',
+        },
+        {
+          term: 'محدوده و بروزرسانی',
+          desc: 'از دکمه Scope در نوار بالا برای جابه‌جایی بین فضای کاری فعلی و همه فضاها استفاده کنید، یا Refresh را بزنید.',
+        },
+        {
+          term: 'چیدمان و جمع‌کردن',
+          desc: 'با گرفتن دستگیره (⋮⋮) پنجره‌ها را جابه‌جا کنید و با ▾/▸ بخش‌های اضافی را ببندید.',
+        },
+      ],
+    },
+  },
+  'tab-details': {
+    title: 'Details Tab Guide',
+    items: [
+      {
+        term: 'Session Deep-Dive',
+        desc: 'Inspects token usage, cache hit efficiency, subagents, and context growth for the currently selected session.',
+      },
+      {
+        term: 'Switching Sessions',
+        desc: 'Click any session in Overview or any subagent row in Details to inspect its full metrics.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای تب جزئیات (Details)',
+      items: [
+        {
+          term: 'بررسی دقیق نشست',
+          desc: 'مصرف توکن، راندمان کش، ساب‌ایجنت‌ها و نمودار رشد کانتکست برای نشست انتخاب‌شده را نمایش می‌دهد.',
+        },
+        {
+          term: 'تغییر نشست',
+          desc: 'روی هر نشست در تب Overview یا هر ساب‌ایجنت در این تب کلیک کنید تا جزئیات آن باز شود.',
+        },
+      ],
+    },
+  },
+  'tab-accounts': {
+    title: 'Accounts Tab Guide',
+    items: [
+      {
+        term: 'Multi-Account Control',
+        desc: 'Save, search, switch, and re-authenticate Antigravity accounts, and compare remaining quota across accounts.',
+      },
+      {
+        term: 'Backups & Diagnostics',
+        desc: 'Export 30-day quota history or account lists, and inspect or reconnect the local Antigravity Hub.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای تب اکانت‌ها (Accounts)',
+      items: [
+        {
+          term: 'مدیریت چند اکانت',
+          desc: 'ذخیره، جستجو، جابه‌جایی و احراز هویت مجدد اکانت‌های Antigravity و مقایسه سهمیه باقی‌مانده آن‌ها.',
+        },
+        {
+          term: 'پشتیبان‌گیری و عیب‌یابی',
+          desc: 'خروجی گرفتن از تاریخچه ۳۰ روزه و بررسی یا اتصال مجدد به هاب محلی Antigravity.',
+        },
+      ],
+    },
+  },
   'quota-pools': {
     title: 'How to Read Quota Pools',
     items: [
@@ -70,6 +161,31 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         desc: 'Gemini, Argon, and Claude & GPT have separate quotas; using one pool does not drain the others.',
       },
     ],
+    fa: {
+      title: 'راهنمای خواندن سهمیه‌ها (Quota Pools)',
+      items: [
+        {
+          term: 'سهمیه ۵ ساعته (کوتاه‌مدت)',
+          desc: 'سهمیه چرخشی ۵ ساعته که با گذشت زمان و منقضی شدن درخواست‌های قبلی دوباره پر می‌شود.',
+        },
+        {
+          term: 'سهمیه هفتگی (بلندمدت)',
+          desc: 'کل سهمیه مجاز شما در طول ۷ روز که طبق زمان‌بندی ثابت هفتگی صفر و تمدید می‌شود.',
+        },
+        {
+          term: 'درصد باقی‌مانده و رنگ نوار',
+          desc: 'سبز (>۲۰٪): وضعیت مناسب. زرد (≤۲۰٪): رو به اتمام. قرمز (۰٪): سهمیه تمام شده تا زمان ریست بعدی.',
+        },
+        {
+          term: 'شمارش معکوس و زمان ریست',
+          desc: 'مدت زمان باقی‌مانده تا ریست بعدی را همراه با تاریخ و ساعت دقیق محلی نمایش می‌دهد.',
+        },
+        {
+          term: 'استخرهای مستقل مدل‌ها',
+          desc: 'مدل‌های Gemini و Claude & GPT سهمیه جداگانه دارند و مصرف یکی روی دیگری اثر نمی‌گذارد.',
+        },
+      ],
+    },
   },
   'sessions': {
     title: 'How to Read Sessions',
@@ -95,6 +211,57 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         desc: 'Pins this session to your VS Code status bar for quick glance tracking anywhere in the editor.',
       },
     ],
+    fa: {
+      title: 'راهنمای پنجره نشست‌ها (Sessions)',
+      items: [
+        {
+          term: 'ساختار سلسله‌مراتبی',
+          desc: 'تمام گفتگوهای فعال و کارهای پس‌زمینه را نشان می‌دهد. ساب‌ایجنت‌ها زیرمجموعه نشست والد خود قرار می‌گیرند.',
+        },
+        {
+          term: 'نقطه وضعیت',
+          desc: 'آبی (چشمک‌زن): در حال پاسخ یا اجرای دستور. سبز: آماده دریافت پیام. خاکستری: متوقف یا بسته‌شده.',
+        },
+        {
+          term: 'نوار کانتکست (مثلاً 45k/256k · 18%)',
+          desc: 'میزان پر بودن حافظه گفتگو نسبت به سقف مدل. هنگام پر شدن، پیام‌های قبلی به صورت خودکار خلاصه می‌شوند.',
+        },
+        {
+          term: 'ساب‌ایجنت‌ها (▾ N sub)',
+          desc: 'ایجنت‌های کمکی پس‌زمینه برای انجام کارهای تخصصی. برای باز یا بسته کردن لیست کلیک کنید.',
+        },
+        {
+          term: 'دکمه Pin',
+          desc: 'نشست را به نوار وضعیت پایین VS Code سنجاق می‌کند تا همیشه در دسترس باشد.',
+        },
+      ],
+    },
+  },
+  'unattached': {
+    title: 'How to Read Unattached Subagents',
+    items: [
+      {
+        term: 'Orphaned / Standalone Subagents',
+        desc: 'Background subagents whose parent conversation could not be matched (e.g. started before monitoring or in another root).',
+      },
+      {
+        term: 'Inspection & Pinning',
+        desc: 'Click any row to inspect its tokens and context growth in Details, or pin it to the status bar.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای ساب‌ایجنت‌های بدون والد',
+      items: [
+        {
+          term: 'ساب‌ایجنت‌های مستقل',
+          desc: 'ساب‌ایجنت‌هایی که نشست والد آن‌ها پیدا نشده (مثلاً قبل از شروع مانیتورینگ یا در ریشه دیگر ساخته شده‌اند).',
+        },
+        {
+          term: 'بررسی و سنجاق',
+          desc: 'برای دیدن مصرف توکن و نمودار کانتکست روی ردیف کلیک کنید یا آن را به نوار وضعیت سنجاق کنید.',
+        },
+      ],
+    },
   },
   'session-kpis': {
     title: 'How to Read Session Metrics',
@@ -124,6 +291,35 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         desc: 'Total API turns taken and how many times conversation history was compressed to fit within context limits.',
       },
     ],
+    fa: {
+      title: 'راهنمای شاخص‌های نشست (Session Metrics)',
+      items: [
+        {
+          term: 'پنجره کانتکست (Context Window)',
+          desc: 'حجم حافظه استفاده‌شده در آخرین درخواست نسبت به حداکثر ظرفیت مجاز مدل.',
+        },
+        {
+          term: 'توکن‌های جدید (Fresh Tokens)',
+          desc: 'دستورات، پیام‌های جدید کاربر و فایل‌های تازه‌خوانده‌شده که در این نوبت ارسال شده‌اند.',
+        },
+        {
+          term: 'توکن‌های کش (Cache Read)',
+          desc: 'تاریخچه قبلی گفتگو و فایل‌هایی که با هزینه کم از کش Antigravity خوانده شده‌اند.',
+        },
+        {
+          term: 'توکن‌های خروجی (Output)',
+          desc: 'متن و کد تولیدشده توسط هوش مصنوعی شامل توکن‌های تفکر داخلی و پاسخ نهایی.',
+        },
+        {
+          term: 'راندمان کش (vol% و hit rate)',
+          desc: 'درصد توکن‌های ورودی که از کش تامین شده‌اند. درصد بالاتر یعنی صرفه‌جویی بیشتر در سهمیه و سرعت بالاتر.',
+        },
+        {
+          term: 'فعالیت (Calls & Compactions)',
+          desc: 'تعداد کل فراخوانی‌های API و دفعاتی که تاریخچه گفتگو برای آزادسازی حافظه فشرده شده است.',
+        },
+      ],
+    },
   },
   'breakdown': {
     title: 'How to Read Own vs Rolled-up Breakdown',
@@ -141,6 +337,23 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         desc: 'Quickly see whether high token burn is driven by the main chat or by background research/test subagents.',
       },
     ],
+    fa: {
+      title: 'راهنمای تفکیک مصرف اصلی و تجمیعی',
+      items: [
+        {
+          term: 'مصرف اصلی (Own)',
+          desc: 'توکن‌ها و فراخوانی‌هایی که فقط توسط گفتگوی اصلی شما مصرف شده است.',
+        },
+        {
+          term: 'مصرف تجمیعی (Rolled-up)',
+          desc: 'مجموع مصرف گفتگوی اصلی به همراه تمام ساب‌ایجنت‌های کمکی آن.',
+        },
+        {
+          term: 'چرا مهم است؟',
+          desc: 'کمک می‌کند سریع بفهمید مصرف بالای توکن از گفتگوی اصلی بوده یا از ساب‌ایجنت‌های پس‌زمینه.',
+        },
+      ],
+    },
   },
   'subagents': {
     title: 'How to Read Subagents',
@@ -158,6 +371,23 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         desc: 'Click any subagent row to switch to its full detail view and call history.',
       },
     ],
+    fa: {
+      title: 'راهنمای پنجره ساب‌ایجنت‌ها',
+      items: [
+        {
+          term: 'ایجنت‌های کمکی مستقل',
+          desc: 'ساب‌ایجنت‌هایی که برای جستجو در کد، اجرای تست یا انجام کارهای هم‌زمان در پس‌زمینه ساخته شده‌اند.',
+        },
+        {
+          term: 'کانتکست و مصرف توکن',
+          desc: 'میزان حافظه اشغال‌شده و توکن‌های جدید/خروجی مصرف‌شده توسط هر ساب‌ایجنت.',
+        },
+        {
+          term: 'بررسی دقیق',
+          desc: 'روی هر ردیف کلیک کنید تا جزئیات کامل و نمودار همان ساب‌ایجنت نمایش داده شود.',
+        },
+      ],
+    },
   },
   'context-growth': {
     title: 'How to Read Context Growth & Compactions',
@@ -175,6 +405,135 @@ const SECTION_HELP: Record<string, HelpDefinition> = {
         desc: 'Pills showing which token categories (system prompt, conversation, tool outputs) took up space on the most recent turn.',
       },
     ],
+    fa: {
+      title: 'راهنمای نمودار رشد کانتکست و فشرده‌سازی',
+      items: [
+        {
+          term: 'منحنی رشد (آبی)',
+          desc: 'روند افزایش حجم کانتکست گفتگو را در نوبت‌های متوالی API نشان می‌دهد.',
+        },
+        {
+          term: 'خطوط نقطه‌چین (Compactions)',
+          desc: 'نقاطی که Antigravity به صورت خودکار تاریخچه را خلاصه کرده تا حافظه پر نشود.',
+        },
+        {
+          term: 'تفکیک آخرین فراخوانی',
+          desc: 'نشان می‌دهد در آخرین نوبت چه بخش‌هایی (سیستم، گفتگو، خروجی ابزارها) فضا اشغال کرده‌اند.',
+        },
+      ],
+    },
+  },
+  'saved-accounts': {
+    title: 'How to Use Saved Accounts',
+    items: [
+      {
+        term: 'Save Current / Sign In',
+        desc: 'Capture the currently signed-in IDE credential into the OS keyring vault, or start an official sign-in flow.',
+      },
+      {
+        term: 'Switch & Re-auth',
+        desc: 'Switch between saved accounts with one click, or trigger Re-auth when a token expires.',
+      },
+      {
+        term: 'Label, Group & Color',
+        desc: 'Organize accounts with custom labels, groups, and color tags, and filter them via the search bar.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای پنجره اکانت‌های ذخیره‌شده',
+      items: [
+        {
+          term: 'ذخیره یا ورود (Save Current / Sign In)',
+          desc: 'ذخیره اطلاعات اکانت فعال فعلی در گاوصندوق سیستم‌عامل، یا ورود به یک اکانت جدید.',
+        },
+        {
+          term: 'جابه‌جایی و ورود مجدد (Switch / Re-auth)',
+          desc: 'تغییر اکانت با یک کلیک، یا احراز هویت مجدد در صورت منقضی شدن توکن.',
+        },
+        {
+          term: 'برچسب و گروه‌بندی',
+          desc: 'برای اکانت‌ها نام مستعار، گروه و رنگ تعریف کنید و از کادر جستجو برای فیلتر استفاده کنید.',
+        },
+      ],
+    },
+  },
+  'quota-matrix': {
+    title: 'How to Read Multi-Account Quota Matrix',
+    items: [
+      {
+        term: 'Cross-Account Comparison',
+        desc: 'Compares 5-hour and Weekly remaining quota across Gemini and Claude & GPT for every saved account.',
+      },
+      {
+        term: 'Stale / Reset Passed',
+        desc: 'Inactive accounts show their last observed snapshot; "Reset passed · stale" means the reset time elapsed since the last poll.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای ماتریس سهمیه اکانت‌ها',
+      items: [
+        {
+          term: 'مقایسه همه اکانت‌ها',
+          desc: 'درصد باقی‌مانده ۵ ساعته و هفتگی برای مدل‌های Gemini و Claude & GPT را در همه اکانت‌ها نمایش می‌دهد.',
+        },
+        {
+          term: 'وضعیت قدیمی (Stale)',
+          desc: 'اکانت‌های غیرفعال آخرین مقدار ثبت‌شده را نشان می‌دهند؛ عبارت Reset passed یعنی زمان ریست گذشته است.',
+        },
+      ],
+    },
+  },
+  'account-history': {
+    title: 'How to Use Quota History & Backups',
+    items: [
+      {
+        term: '30-Day History',
+        desc: 'Retains daily quota snapshots locally for up to 30 days for trend tracking.',
+      },
+      {
+        term: 'Export & Import',
+        desc: 'Export quota history as CSV/JSON, or back up and restore your saved account metadata.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای تاریخچه ۳۰ روزه و پشتیبان‌گیری',
+      items: [
+        {
+          term: 'تاریخچه ۳۰ روزه',
+          desc: 'آمار روزانه سهمیه تا ۳۰ روز به صورت محلی نگهداری می‌شود.',
+        },
+        {
+          term: 'خروجی و بازیابی (Export / Import)',
+          desc: 'خروجی تاریخچه با فرمت CSV یا JSON و پشتیبان‌گیری یا بازیابی لیست اکانت‌ها.',
+        },
+      ],
+    },
+  },
+  'diagnostics': {
+    title: 'How to Use Runtime & Hub Diagnostics',
+    items: [
+      {
+        term: 'Connection Info',
+        desc: 'Shows the detected host editor, OS keyring backend, and active Antigravity Hub PID/port.',
+      },
+      {
+        term: 'Recovery Actions',
+        desc: 'Use Reconnect Hub, Restart Backend, or Inspect Bridge if quota or session telemetry stops updating.',
+      },
+    ],
+    fa: {
+      title: 'راهنمای عیب‌یابی و وضعیت هاب',
+      items: [
+        {
+          term: 'اطلاعات اتصال',
+          desc: 'ویرایشگر میزبان، وضعیت Keyring سیستم‌عامل و پورت/PID هاب فعال را نمایش می‌دهد.',
+        },
+        {
+          term: 'ابزارهای بازیابی',
+          desc: 'اگر اطلاعات سهمیه یا نشست‌ها بروزرسانی نشد، از Reconnect Hub یا Restart Backend استفاده کنید.',
+        },
+      ],
+    },
   },
 };
 
@@ -183,11 +542,15 @@ function renderHelpButton(helpId: string, title: string, isOpen: boolean): strin
   return `<button class="help-btn${activeCls}" data-action="toggleHelp" data-help-id="${escapeHtml(helpId)}" title="How to read this section" aria-label="Help: ${escapeHtml(title)}">?</button>`;
 }
 
-function renderHelpBox(helpId: string, isOpen: boolean): string {
+function renderHelpBox(helpId: string, isOpen: boolean, helpLang: 'en' | 'fa' = 'en'): string {
   const def = SECTION_HELP[helpId];
   if (!def) return '';
+  const isFa = helpLang === 'fa' && Boolean(def.fa);
+  const loc = isFa && def.fa ? def.fa : def;
   const hiddenClass = isOpen ? '' : ' hidden';
-  const itemsHtml = def.items
+  const rtlClass = isFa ? ' help-box-fa' : '';
+  const dirAttr = isFa ? ' dir="rtl" lang="fa"' : '';
+  const itemsHtml = loc.items
     .map(
       (item) => `
         <div class="help-item">
@@ -199,13 +562,16 @@ function renderHelpBox(helpId: string, isOpen: boolean): string {
     .join('');
 
   return `
-    <div id="help-box-${escapeHtml(helpId)}" class="help-box${hiddenClass}">
+    <div id="help-box-${escapeHtml(helpId)}" class="help-box${rtlClass}${hiddenClass}"${dirAttr}>
       <div class="help-box-header">
         <div class="help-box-title">
           <span class="help-icon">💡</span>
-          <span>${escapeHtml(def.title)}</span>
+          <span>${escapeHtml(loc.title)}</span>
         </div>
-        <button class="help-close-btn" data-action="toggleHelp" data-help-id="${escapeHtml(helpId)}" title="Close help" aria-label="Close help">✕</button>
+        <div class="help-box-actions">
+          <button class="help-lang-btn" data-action="toggleHelpLang" title="${isFa ? 'Switch to English' : 'خواندن راهنما به فارسی'}" aria-label="Toggle help language">${isFa ? 'EN' : 'فارسی'}</button>
+          <button class="help-close-btn" data-action="toggleHelp" data-help-id="${escapeHtml(helpId)}" title="Close help" aria-label="Close help">✕</button>
+        </div>
       </div>
       <div class="help-grid">
         ${itemsHtml}
@@ -282,21 +648,31 @@ function renderMatrixCell(snapshot: QuotaSnapshot | null | undefined, poolKey: '
     return '<td class="muted">—</td>';
   }
   const resetDate = formatResetDateTime(w.resetTime);
-  const resetTitle = resetDate ? ` title="Next reset: ${escapeHtml(resetDate)}"` : '';
+  // Cells carry the same date + countdown as the Overview row, so a Quota Matrix cell is
+  // self-explanatory without hovering.
+  const countdown = formatResetCountdown(w.resetTime, w.isReady, w.isExhausted);
+  const resetTitle = resetDate ? ` title="Next reset: ${escapeHtml(resetDate)} (${escapeHtml(countdown)})"` : '';
+  const resetLine = resetDate ? `<div class="cell-reset">${escapeHtml(resetDate)}</div>` : '';
   // An inactive account whose reset time passed is stale: show the badge, never a
   // percentage (the cached value must not read as a live 100%).
   if (snapshot.isStale) {
-    return `<td class="stale-cell"${resetTitle}><span class="badge stale-badge">Reset passed · stale</span></td>`;
+    return `<td class="stale-cell"${resetTitle}><span class="badge stale-badge">Reset passed · stale</span>${resetLine}</td>`;
   }
   const sev = pctSeverityClass(w.remainingPct);
   const pct = formatRemainingPct(w);
-  return `<td class="q-val ${sev}"${resetTitle}>${escapeHtml(pct)}</td>`;
+  return `<td class="q-val ${sev}"${resetTitle}>${escapeHtml(pct)}${resetLine}</td>`;
 }
 
 function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | undefined): string {
   const accounts = state.accounts ?? [];
   const search = (uiState?.accountSearch ?? '').toLowerCase();
   const groupFilter = uiState?.accountGroupFilter ?? '';
+  const openHelpSet =
+    uiState?.openHelpIds instanceof Set
+      ? uiState.openHelpIds
+      : new Set<string>(Array.isArray(uiState?.openHelpIds) ? uiState.openHelpIds : []);
+  const isHelpOpen = (id: string): boolean => openHelpSet.has(id);
+  const helpLang: 'en' | 'fa' = uiState?.helpLang === 'fa' ? 'fa' : 'en';
   const groups = Array.from(new Set(accounts.map((a) => a.group ?? '').filter((g) => g !== ''))).sort();
   const filtered = accounts.filter((a) => {
     if (groupFilter !== '' && (a.group ?? '') !== groupFilter) return false;
@@ -359,7 +735,9 @@ function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | unde
     <div class="section-card">
       <div class="section-header">
         <div class="section-header-left"><h3>Saved Accounts</h3></div>
+        ${renderHelpButton('saved-accounts', 'Saved Accounts', isHelpOpen('saved-accounts'))}
       </div>
+      ${renderHelpBox('saved-accounts', isHelpOpen('saved-accounts'), helpLang)}
       <div class="acct-controls">
         <input class="acct-input" type="text" data-action="accountSearch" value="${escapeHtml(uiState?.accountSearch ?? '')}" placeholder="Search email or label..." aria-label="Search saved Accounts">
         <select class="acct-input" data-action="accountGroupFilter" aria-label="Filter by group">
@@ -398,7 +776,9 @@ function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | unde
     <div class="section-card">
       <div class="section-header">
         <div class="section-header-left"><h3>Multi-Account Quota Matrix</h3><span class="section-hint">5h / weekly remaining per Account</span></div>
+        ${renderHelpButton('quota-matrix', 'Multi-Account Quota Matrix', isHelpOpen('quota-matrix'))}
       </div>
+      ${renderHelpBox('quota-matrix', isHelpOpen('quota-matrix'), helpLang)}
       ${accounts.length === 0
         ? '<div class="empty-inline">No Accounts to compare yet.</div>'
         : `<div class="table-wrap"><table class="clean-table matrix-table">
@@ -413,7 +793,9 @@ function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | unde
     <div class="section-card">
       <div class="section-header">
         <div class="section-header-left"><h3>30-Day Quota History &amp; Backups</h3><span class="section-hint">${historyCount} daily record${historyCount === 1 ? '' : 's'} retained</span></div>
+        ${renderHelpButton('account-history', 'Quota History & Backups', isHelpOpen('account-history'))}
       </div>
+      ${renderHelpBox('account-history', isHelpOpen('account-history'), helpLang)}
       <div class="acct-controls">
         <button class="btn-ghost" data-action="exportHistory" data-format="csv">Export CSV</button>
         <button class="btn-ghost" data-action="exportHistory" data-format="json">Export JSON</button>
@@ -428,7 +810,9 @@ function renderAccountsTabHtml(state: MonitorState, uiState: PanelUiState | unde
     <div class="section-card">
       <div class="section-header">
         <div class="section-header-left"><h3>Runtime &amp; Hub Diagnostics</h3></div>
+        ${renderHelpButton('diagnostics', 'Runtime & Hub Diagnostics', isHelpOpen('diagnostics'))}
       </div>
+      ${renderHelpBox('diagnostics', isHelpOpen('diagnostics'), helpLang)}
       <div class="diag-grid">
         <div class="diag-row"><span class="diag-key">Editor</span><span>${escapeHtml(d?.hostEditor ?? 'unknown')}</span></div>
         <div class="diag-row"><span class="diag-key">OS</span><span>${escapeHtml(d?.platform ?? 'unknown')}</span></div>
@@ -508,11 +892,14 @@ function renderQuotaWindowRow(label: string, w: QuotaWindow | null): string {
   const countdown = formatResetCountdown(w.resetTime, w.isReady, w.isExhausted);
   const resetDateStr = formatResetDateTime(w.resetTime);
   const resetTitle = resetDateStr ? `Next reset: ${resetDateStr} (${countdown})` : countdown;
+  const countdownAttrs = w.resetTime
+    ? ` data-reset-at="${escapeHtml(w.resetTime)}" data-ready="${w.isReady ? '1' : '0'}" data-exhausted="${w.isExhausted ? '1' : '0'}"`
+    : '';
   return `
     <div class="q-row" title="${escapeHtml(resetTitle)}">
       <div class="q-row-top">
         <span class="q-label">${escapeHtml(label)}</span>
-        <span class="q-val ${sev}">${escapeHtml(pctLabel)} <span class="countdown">(${escapeHtml(countdown)})</span></span>
+        <span class="q-val ${sev}">${escapeHtml(pctLabel)} <span class="countdown"${countdownAttrs}>(${escapeHtml(countdown)})</span></span>
       </div>
       <div class="bar-track"><div class="bar-fill ${sev} p-${pct}"></div></div>
       ${resetDateStr ? `<div class="q-reset-time"><span class="q-reset-label">Next reset</span><span class="q-reset-val">${escapeHtml(resetDateStr)}</span></div>` : ''}
@@ -648,6 +1035,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
       ? uiState.openHelpIds
       : new Set<string>(Array.isArray(uiState?.openHelpIds) ? uiState.openHelpIds : []);
   const isHelpOpen = (id: string): boolean => openHelpSet.has(id);
+  const helpLang: 'en' | 'fa' = uiState?.helpLang === 'fa' ? 'fa' : 'en';
   const expandedListSet =
     uiState?.expandedLists instanceof Set
       ? uiState.expandedLists
@@ -676,7 +1064,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
   }): string => {
     const isCollapsed = collapsedSections.has(opts.id);
     const helpBtn = opts.helpId ? renderHelpButton(opts.helpId, opts.title, isHelpOpen(opts.helpId)) : '';
-    const helpBox = opts.helpId && !isCollapsed ? renderHelpBox(opts.helpId, isHelpOpen(opts.helpId)) : '';
+    const helpBox = opts.helpId && !isCollapsed ? renderHelpBox(opts.helpId, isHelpOpen(opts.helpId), helpLang) : '';
     return `
       <div class="section-card ${opts.extraClass ?? ''} ${isCollapsed ? 'is-collapsed' : ''}" data-section-id="${opts.id}" data-tab-id="${opts.tab}" data-drag-type="section" draggable="true">
         <div class="section-header">
@@ -816,7 +1204,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
         </div>
         ${renderHelpButton('quota-pools', 'Quota Pools', isHelpOpen('quota-pools'))}
       </div>
-      ${renderHelpBox('quota-pools', isHelpOpen('quota-pools'))}
+      ${renderHelpBox('quota-pools', isHelpOpen('quota-pools'), helpLang)}
       ${quotaContentHtml}
     </div>
   `;
@@ -860,7 +1248,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
               </div>
               ${renderHelpButton('subagents', 'Subagents', isHelpOpen('subagents'))}
             </div>
-            ${renderHelpBox('subagents', isHelpOpen('subagents'))}
+            ${renderHelpBox('subagents', isHelpOpen('subagents'), helpLang)}
             <div class="table-wrap">
               <table class="clean-table">
                 <thead>
@@ -922,7 +1310,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
           ${selected.subagentCount > 0 ? `<span class="muted">${selected.subagentCount} subagents (${selected.runningSubagentCount} running)</span>` : ''}
         </div>
       </div>
-      ${renderHelpBox('session-kpis', isHelpOpen('session-kpis'))}
+      ${renderHelpBox('session-kpis', isHelpOpen('session-kpis'), helpLang)}
 
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -952,7 +1340,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
           <span>Own (Parent) vs Rolled-up Breakdown</span>
           ${renderHelpButton('breakdown', 'Token Breakdown', isHelpOpen('breakdown'))}
         </summary>
-        ${renderHelpBox('breakdown', isHelpOpen('breakdown'))}
+        ${renderHelpBox('breakdown', isHelpOpen('breakdown'), helpLang)}
         <div class="table-wrap">
           <table class="clean-table">
             <thead>
@@ -1008,7 +1396,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
           </div>
           ${renderHelpButton('context-growth', 'Context Growth', isHelpOpen('context-growth'))}
         </div>
-        ${renderHelpBox('context-growth', isHelpOpen('context-growth'))}
+        ${renderHelpBox('context-growth', isHelpOpen('context-growth'), helpLang)}
         ${chartHtml}
         ${tokenGroupsHtml}
       </div>
@@ -1049,6 +1437,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
             tab: 'overview',
             title: `Unattached Subagents (${unattached.length})`,
             hint: 'Subagents without a detected parent',
+            helpId: 'unattached',
             bodyHtml: `<div class="session-list">${renderCappedList(unattached, 'unattached', 1)}</div>`,
           })
         : '',
@@ -1078,6 +1467,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
   const detailsCollapsed = collapsedTabs.has('details');
   const accountsCollapsed = collapsedTabs.has('accounts');
   const accountsBodyHtml = renderAccountsTabHtml(state, uiState);
+  const activeTabHelpId = `tab-${activeTab}`;
 
   return `
   <div class="top-bar">
@@ -1090,6 +1480,7 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
       </button>
       <span class="status-indicator ${quotaBadgeStyle}">● ${quotaBadge}</span>
       <button class="btn-sm" data-action="refresh">Refresh</button>
+      ${renderHelpButton(activeTabHelpId, `${activeTab} tab`, isHelpOpen(activeTabHelpId))}
       <button class="btn-ghost" data-action="openSettings" title="Extension settings" aria-label="Extension settings">⚙</button>
     </div>
   </div>
@@ -1097,15 +1488,18 @@ export function renderBottomPanelBodyHtml(state: MonitorState, uiState?: PanelUi
   ${pinMissingBanner}
 
   <div class="tab-view ${activeTab === 'overview' && !overviewCollapsed ? '' : 'hidden'}" data-tab-view="overview" data-drag-container="overview">
+    ${renderHelpBox('tab-overview', isHelpOpen('tab-overview'), helpLang)}
     ${renderActiveAccountBar(state)}
     ${overviewBodyHtml}
   </div>
 
   <div class="tab-view ${activeTab === 'details' && !detailsCollapsed ? '' : 'hidden'}" data-tab-view="details" data-drag-container="details">
+    ${renderHelpBox('tab-details', isHelpOpen('tab-details'), helpLang)}
     ${detailsHtml}
   </div>
 
   <div class="tab-view ${activeTab === 'accounts' && !accountsCollapsed ? '' : 'hidden'}" data-tab-view="accounts">
+    ${renderHelpBox('tab-accounts', isHelpOpen('tab-accounts'), helpLang)}
     ${accountsBodyHtml}
   </div>
 `;
@@ -1362,6 +1756,31 @@ export function renderBottomPanelHtml(
     }
     .help-icon {
       font-size: 1.1em;
+    }
+    .help-box-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .help-lang-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted-fg);
+      cursor: pointer;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      line-height: 1.3;
+    }
+    .help-lang-btn:hover {
+      color: var(--fg);
+      border-color: var(--accent);
+      background: var(--hover-bg);
+    }
+    .help-box-fa {
+      border-left: 1px solid var(--border);
+      border-right: 3px solid var(--accent);
+      text-align: right;
     }
     .help-close-btn {
       background: transparent;
@@ -1762,6 +2181,7 @@ export function renderBottomPanelHtml(
       color: var(--warn);
     }
     .stale-cell { white-space: nowrap; }
+    .cell-reset { font-size: 0.82em; color: var(--muted-fg); margin-top: 2px; white-space: nowrap; }
     .acct-email-sm { font-size: 0.86em; }
     .diag-grid { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
     .diag-row { display: flex; gap: 12px; }
@@ -1899,6 +2319,10 @@ export function renderBottomPanelHtml(
             vscode.postMessage({ type: 'toggleHelp', helpId, open: isNowOpen });
           }
         }
+      } else if (action === 'toggleHelpLang') {
+        event.preventDefault();
+        event.stopPropagation();
+        vscode.postMessage({ type: 'toggleHelpLang' });
       } else if (action === 'toggleBreakdown') {
         event.preventDefault();
         event.stopPropagation();
@@ -2000,7 +2424,7 @@ export function renderBottomPanelHtml(
           root.innerHTML = message.bodyHtml;
           window.scrollTo(0, prevScroll);
           if (prevSelection) {
-            const search = root.querySelector<HTMLInputElement>(
+            const search = root.querySelector(
               'input[data-action="accountSearch"]',
             );
             if (search) {
@@ -2011,6 +2435,38 @@ export function renderBottomPanelHtml(
         }
       }
     });
+
+    function updateCountdowns() {
+      const els = document.querySelectorAll('.countdown[data-reset-at]');
+      const now = Date.now();
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        if (el.getAttribute('data-ready') === '1') {
+          el.textContent = '(Ready)';
+          continue;
+        }
+        if (el.getAttribute('data-exhausted') === '1') {
+          el.textContent = '(Exhausted)';
+          continue;
+        }
+        const resetAt = el.getAttribute('data-reset-at');
+        if (!resetAt) continue;
+        const ts = Date.parse(resetAt);
+        if (!Number.isFinite(ts)) continue;
+        const diffMs = ts - now;
+        if (diffMs <= 0) {
+          el.textContent = '(Ready)';
+          continue;
+        }
+        const totalMin = Math.ceil(diffMs / 60000);
+        const hours = Math.floor(totalMin / 60);
+        const mins = totalMin % 60;
+        el.textContent = hours > 0
+          ? '(Resets in ' + hours + 'h ' + mins + 'm)'
+          : '(Resets in ' + mins + 'm)';
+      }
+    }
+    setInterval(updateCountdowns, 30000);
   </script>
 </body>
 </html>`;

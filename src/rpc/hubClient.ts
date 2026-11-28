@@ -616,6 +616,7 @@ export class HubClient {
 
     try {
       const summaryRes = await this.postRpc(endpoint, 'RetrieveUserQuotaSummary', {
+        forceRefresh: true,
         metadata: { ideName: 'antigravity', extensionName: 'antigravity', locale: 'en' },
       });
 

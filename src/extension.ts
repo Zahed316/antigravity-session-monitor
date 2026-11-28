@@ -136,7 +136,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const standaloneIdeInfo = isStandaloneIde
     ? resolveStandaloneIdeInfo({ executablePath: process.execPath })
     : null;
-  const workspacePaths = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+  let workspacePaths = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
 
   // Last known hub endpoint for the auth RPCs (re-discovered on connect/reconnect).
   let cachedEndpoint: HubEndpoint | null = null;
@@ -174,6 +174,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     execFileAsync,
     isStandaloneIde,
     standaloneIdeInfo,
+    fallbackStateDbPath: resolveStandaloneIdeInfo({ executablePath: process.execPath }).stateDbPath,
     workspacePaths,
     env: process.env,
     getActiveEmail: () => monitorService?.getState().activeAccount?.email ?? null,
@@ -234,12 +235,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onLayoutChange: (layout) => {
       void context.globalState.update('antigravityMonitor.panelLayout.v1', layout);
     },
-    onSwitchAccount: (email) => void handleSwitchAccount(email),
-    onAddAccount: () => void handleAddAccount(),
-    onSaveCurrentAccount: () => void handleSaveCurrentAccount(),
-    onEditAccount: (email, field) => void handleEditAccount(email, field),
-    onRemoveAccount: (email) => void handleRemoveAccount(email),
-    onReauthAccount: (email) => void handleReauthAccount(email),
+    onSwitchAccount: (email) => void runAccountAction('Switch account', () => handleSwitchAccount(email)),
+    onAddAccount: () => void runAccountAction('Add account', () => handleAddAccount()),
+    onSaveCurrentAccount: () => void runAccountAction('Save current account', () => handleSaveCurrentAccount()),
+    onEditAccount: (email, field) => void runAccountAction('Edit account', () => handleEditAccount(email, field)),
+    onRemoveAccount: (email) => void runAccountAction('Remove account', () => handleRemoveAccount(email)),
+    onReauthAccount: (email) => void runAccountAction('Re-auth account', () => handleReauthAccount(email)),
     onExportHistory: (format) => void handleExportHistory(format),
     onExportAccounts: () => void handleExportAccounts(),
     onImportAccounts: () => void handleImportAccounts(),
@@ -297,8 +298,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Workspace Folders Listener
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
-      const paths = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-      monitorService?.setWorkspacePaths(paths);
+      workspacePaths = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+      monitorService?.setWorkspacePaths(workspacePaths);
+      void refreshEndpointCache();
     }),
   );
 
@@ -652,9 +654,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
   }
 
+  async function runAccountAction(label: string, fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      vscode.window.showErrorMessage(`GravityWatch: ${label} failed (${String(err)}).`);
+    }
+  }
+
   async function handleReconnectHub(): Promise<void> {
     await refreshEndpointCache();
-    await monitorService?.refreshQuotaNow();
+    await monitorService?.refreshQuotaNow(true);
     const state = monitorService?.getState();
     if (state?.hubStatus === 'connected') {
       vscode.window.showInformationMessage(`GravityWatch: hub reconnected on port ${state.hubPort ?? '?'}.`);
@@ -672,7 +682,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const ok = await hubAuthClient.restartBackendProcess(pid, execFileAsync);
     if (ok) {
       vscode.window.showInformationMessage('GravityWatch: backend restart requested; the hub is rediscovered on the next poll.');
-      await monitorService?.refreshQuotaNow();
+      await monitorService?.refreshQuotaNow(true);
+      await refreshEndpointCache();
     } else {
       vscode.window.showErrorMessage('GravityWatch: failed to restart the backend process.');
     }

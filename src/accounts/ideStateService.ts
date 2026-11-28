@@ -6,9 +6,11 @@ import path from 'node:path';
 import { createSqliteClient, type SqliteClient } from '../data/sqliteClient.ts';
 import {
   decodeOAuthInfo,
-  decodeUnifiedStateEntry,
+  decodeUnifiedStatePayload,
   encodeUnifiedOAuthToken,
   encodeUnifiedUserStatus,
+  OAUTH_TOKEN_SENTINEL_KEY,
+  USER_STATUS_SENTINEL_KEY,
 } from './protobufSync.ts';
 import type { VaultIdeState } from './tokenVaultService.ts';
 
@@ -146,6 +148,9 @@ export async function readStandaloneIdeAuthState(
   }
 
   let oauthToken: string | undefined;
+  let refreshToken: string | undefined;
+  let expirySeconds: number | undefined;
+  let idToken: string | undefined;
   let userStatus: string | undefined;
   let profileUrl: string | undefined;
   for (const row of rows) {
@@ -154,15 +159,25 @@ export async function readStandaloneIdeAuthState(
       continue;
     }
     if (row.key === OAUTH_TOKEN_STATE_KEY) {
-      const entry = decodeUnifiedStateEntry(bytes);
-      if (entry) {
-        const info = decodeOAuthInfo(entry.payload);
+      const payload = decodeUnifiedStatePayload(bytes, OAUTH_TOKEN_SENTINEL_KEY);
+      if (payload) {
+        const info = decodeOAuthInfo(payload);
         if (info) {
           oauthToken = info.accessToken;
+          if (info.refreshToken) {
+            refreshToken = info.refreshToken;
+          }
+          if (info.expirySeconds > 0n) {
+            expirySeconds = Number(info.expirySeconds);
+          }
+          if (info.idToken) {
+            idToken = info.idToken;
+          }
         }
       }
     } else if (row.key === USER_STATUS_STATE_KEY) {
-      userStatus = Buffer.from(bytes).toString('binary');
+      const payload = decodeUnifiedStatePayload(bytes, USER_STATUS_SENTINEL_KEY);
+      userStatus = payload ? Buffer.from(payload).toString('binary') : Buffer.from(bytes).toString('binary');
     } else if (row.key === PROFILE_URL_STATE_KEY) {
       profileUrl = Buffer.from(bytes).toString('utf8');
     }
@@ -172,6 +187,9 @@ export async function readStandaloneIdeAuthState(
   }
   return {
     ...(oauthToken !== undefined ? { oauthToken } : {}),
+    ...(refreshToken !== undefined ? { refreshToken } : {}),
+    ...(expirySeconds !== undefined ? { expirySeconds } : {}),
+    ...(idToken !== undefined ? { idToken } : {}),
     ...(userStatus !== undefined ? { userStatus } : {}),
     ...(profileUrl !== undefined ? { profileUrl } : {}),
   };
@@ -570,21 +588,14 @@ function entryValueB64(entry: string): string {
 function buildSwitchKeys(targetEmail: string, ideState: VaultIdeState): StandaloneSwitchPayloadKey[] {
   const keys: StandaloneSwitchPayloadKey[] = [];
   if (ideState.oauthToken) {
-    // UNVERIFIED ASSUMPTION (no live capture): refreshToken '' and
-    // expirySeconds 0 are written because VaultIdeState does not carry them —
-    // no refresh/expiry data is invented here. Either the IDE re-derives the
-    // refresh token via official refresh on next launch, OR it treats the
-    // entry as expired/malformed and forces a full re-login (defeating the
-    // switch). Live capture of the real entry is a release prerequisite
-    // (task-7-report); the `.bak` copy reported to the user is the recovery
-    // path for the forced-re-login outcome.
     keys.push({
       key: OAUTH_TOKEN_STATE_KEY,
       valueB64: entryValueB64(
         encodeUnifiedOAuthToken({
           accessToken: ideState.oauthToken,
-          refreshToken: '',
-          expirySeconds: 0,
+          refreshToken: ideState.refreshToken ?? '',
+          expirySeconds: ideState.expirySeconds ?? 0,
+          ...(ideState.idToken ? { idToken: ideState.idToken } : {}),
           email: targetEmail,
         }),
       ),

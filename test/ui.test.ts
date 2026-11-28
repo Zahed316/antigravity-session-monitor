@@ -338,7 +338,7 @@ test('status bar and panel render <1% for a sub-1% window instead of 0%', () => 
 
   assert.match(buildStatusBarViewModel(state, DEFAULT_CONFIG).text, /G <1%/);
   assert.match(buildStatusBarViewModel(state, DEFAULT_CONFIG).tooltipMarkdown, /<1% \(Ready/);
-  assert.match(renderBottomPanelHtml(state, 'n', 'csp'), /&lt;1% <span class="countdown">\(Ready\)/);
+  assert.match(renderBottomPanelHtml(state, 'n', 'csp'), /&lt;1% <span class="countdown"[^>]*>\(Ready\)/);
 });
 
 test('status bar and panel render 0% for an exhausted window even with a stray fraction', () => {
@@ -1309,6 +1309,24 @@ test('formatResetCountdown reports Exhausted for 0% with a passed resetTime, Rea
   assert.strictEqual(formatResetCountdown(null, false, true), 'Exhausted');
 });
 
+test('formatResetCountdown and the Quota Matrix show remaining time in hours past a day', () => {
+  const inTwoDays = new Date(Date.now() + 2 * 86_400_000 + 60_000).toISOString();
+  assert.strictEqual(formatResetCountdown(inTwoDays, false, false), 'Resets in 48h 1m');
+
+  const { state } = createAccountsState();
+  const html = renderBottomPanelBodyHtml(state, {
+    activeTab: 'accounts',
+    matrixSnapshots: { 'dev@example.com': state.quota },
+  });
+  const matrix = html.slice(
+    html.indexOf('Multi-Account Quota Matrix'),
+    html.indexOf('30-Day Quota History'),
+  );
+  // Weekly reset is 1 day out, so the countdown reads in hours and the cell prints the date.
+  assert.match(matrix, /Resets in 24h \d+m/);
+  assert.match(matrix, /class="cell-reset"/);
+});
+
 // ============================================================================
 // 5. Task 9: Multi-account UI (StatusBar, QuickPick, Overview bar, Accounts tab)
 // ============================================================================
@@ -1841,4 +1859,83 @@ test('renderBottomPanelBodyHtml: a foreign persisted "active" row renders as Sav
   const row = savedAccountsSection(html).slice(savedAccountsSection(html).indexOf('other@example.com'));
   assert.ok(!row.slice(0, 400).includes('>Active<'), 'foreign active row must not be badged Active');
   assert.match(row.slice(0, 400), />Saved</);
+});
+
+test('renderBottomPanelHtml: script block has no TypeScript generics and parses as valid JS', () => {
+  const html = renderBottomPanelHtml(createState(), 'test-nonce', 'csp');
+  const match = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/);
+  assert.ok(match, 'expected a <script> block');
+  const [scriptBlock, scriptBody] = match;
+  assert.ok(!scriptBlock.includes('querySelector<'), 'script block must not contain TypeScript generics');
+  assert.doesNotThrow(() => new Function(scriptBody), 'script body must parse cleanly as JavaScript');
+});
+
+test('renderBottomPanelBodyHtml: tab and window help boxes stay hidden by default and support Persian toggle', () => {
+  const unattached = [createNode({ id: 'loose-1', title: 'Loose 1', isSubagent: true })];
+  const state = createState({ unattachedSubagents: unattached, accounts: [] });
+
+  const defaultHtml = renderBottomPanelBodyHtml(state, { activeTab: 'overview' });
+  assert.match(defaultHtml, /data-action="toggleHelp" data-help-id="tab-overview"/);
+  assert.match(defaultHtml, /data-action="toggleHelp" data-help-id="unattached"/);
+  assert.match(defaultHtml, /data-action="toggleHelp" data-help-id="saved-accounts"/);
+  assert.match(defaultHtml, /data-action="toggleHelp" data-help-id="quota-matrix"/);
+  assert.match(defaultHtml, /data-action="toggleHelp" data-help-id="account-history"/);
+  assert.match(defaultHtml, /data-action="toggleHelp" data-help-id="diagnostics"/);
+  assert.match(defaultHtml, /id="help-box-tab-overview" class="help-box hidden"/);
+  assert.match(defaultHtml, /data-action="toggleHelpLang"[^>]*>فارسی</);
+
+  const faHtml = renderBottomPanelBodyHtml(state, {
+    activeTab: 'overview',
+    openHelpIds: ['tab-overview'],
+    helpLang: 'fa',
+  });
+  assert.match(faHtml, /id="help-box-tab-overview" class="help-box help-box-fa" dir="rtl" lang="fa"/);
+  assert.ok(faHtml.includes('راهنمای تب نمای کلی'));
+  assert.match(faHtml, /data-action="toggleHelpLang"[^>]*>EN</);
+});
+
+test('BottomPanelController: toggleHelpLang switches helpLang between en and fa', () => {
+  const controller = new BottomPanelController({
+    onSelectSession: () => {},
+    onPinSession: () => {},
+    onUnpinSession: () => {},
+    onToggleScope: () => {},
+    onRefresh: () => {},
+    onOpenSettings: () => {},
+  });
+  assert.equal(controller.getUiState().helpLang, 'en');
+  (controller as any).handleInboundMessage({ type: 'toggleHelpLang' });
+  assert.equal(controller.getUiState().helpLang, 'fa');
+  (controller as any).handleInboundMessage({ type: 'toggleHelpLang' });
+  assert.equal(controller.getUiState().helpLang, 'en');
+});
+
+test('renderBottomPanelHtml: countdown renders data-reset-at ISO timestamp and updateCountdowns script parses cleanly', () => {
+  const iso = '2026-12-01T12:34:56.000Z';
+  const quota = createQuota();
+  quota.pools.gemini.fiveHour = {
+    ...quota.pools.gemini.fiveHour!,
+    resetTime: iso,
+    isReady: false,
+    isExhausted: false,
+  };
+  quota.pools.gemini.weekly = {
+    ...quota.pools.gemini.weekly!,
+    resetTime: null,
+    isReady: false,
+    isExhausted: false,
+  };
+  const html = renderBottomPanelHtml(createState({ quota }), 'test-nonce', 'csp');
+  assert.match(
+    html,
+    new RegExp(`<span class="countdown" data-reset-at="${iso.replace(/\./g, '\\.')}" data-ready="0" data-exhausted="0">`),
+  );
+  assert.match(html, /<span class="countdown">\(Active\)<\/span>/);
+
+  const match = html.match(/<script\b[^>]*>([\s\S]*?)<\/script>/);
+  assert.ok(match, 'expected a <script> block');
+  const [, scriptBody] = match;
+  assert.ok(scriptBody.includes('function updateCountdowns()'));
+  assert.ok(scriptBody.includes('setInterval(updateCountdowns, 30000)'));
+  assert.doesNotThrow(() => new Function(scriptBody), 'script body must parse cleanly as JavaScript');
 });

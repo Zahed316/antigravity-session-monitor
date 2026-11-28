@@ -245,6 +245,42 @@ test('encodeOAuthInfo round-trips a 64-bit expirySeconds', () => {
   assert.equal(decoded!.expirySeconds, big);
 });
 
+function pbVarint(v: bigint): number[] {
+  const out: number[] = [];
+  let n = v;
+  do {
+    let b = Number(n & 0x7fn);
+    n >>= 7n;
+    if (n > 0n) b |= 0x80;
+    out.push(b);
+  } while (n > 0n);
+  return out;
+}
+
+function pbBytes(field: number, data: Uint8Array): Uint8Array {
+  return new Uint8Array([...pbVarint(BigInt((field << 3) | 2)), ...pbVarint(BigInt(data.length)), ...data]);
+}
+
+function pbVarintField(field: number, value: bigint): Uint8Array {
+  return new Uint8Array([...pbVarint(BigInt((field << 3) | 0)), ...pbVarint(value)]);
+}
+
+test('decodeOAuthInfo decodes real Antigravity OAuthTokenInfo (f2=Bearer, f3=refreshToken, f4=Timestamp)', () => {
+  const ts = pbVarintField(1, 1775690000n);
+  const realBytes = Buffer.concat([
+    pbBytes(1, Buffer.from('ya29.real-access', 'utf8')),
+    pbBytes(2, Buffer.from('Bearer', 'utf8')),
+    pbBytes(3, Buffer.from('1//0real-refresh', 'utf8')),
+    pbBytes(4, ts),
+  ]);
+  const decoded = decodeOAuthInfo(realBytes);
+  assert.ok(decoded);
+  assert.equal(decoded!.accessToken, 'ya29.real-access');
+  assert.equal(decoded!.refreshToken, '1//0real-refresh');
+  assert.equal(decoded!.expirySeconds, 1775690000n);
+  assert.equal(decoded!.idToken, undefined);
+});
+
 test('encodeUnifiedStateEntry wraps sentinelKey + payload as fields 1 and 2 (latin1 string)', () => {
   const payload = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
   const entry = encodeUnifiedStateEntry(OAUTH_TOKEN_SENTINEL_KEY, payload);
@@ -346,6 +382,66 @@ test('readStandaloneIdeAuthState decodes the three auth keys from a real temp DB
   assert.equal(extractEmailFromIdeState(state!), A_EMAIL, 'email round-trips through extractEmailFromIdeState');
 });
 
+test('readStandaloneIdeAuthState and standalone switch payload preserve refreshToken, expirySeconds, and idToken', async () => {
+  const dir = makeTempDir();
+  const dbPath = path.join(dir, 'state.vscdb');
+  await makeStateDb(dbPath, [
+    {
+      key: OAUTH_TOKEN_STATE_KEY,
+      value: Buffer.from(
+        encodeUnifiedOAuthToken({
+          accessToken: makeJwt(A_EMAIL),
+          refreshToken: 'ref-tok-123',
+          expirySeconds: 1735689600,
+          idToken: 'id-tok-456',
+          email: A_EMAIL,
+        }),
+        'binary',
+      ),
+    },
+    { key: USER_STATUS_STATE_KEY, value: Buffer.from(encodeUnifiedUserStatus(A_EMAIL), 'binary') },
+  ]);
+
+  const state = await readStandaloneIdeAuthState(dbPath);
+  assert.ok(state);
+  assert.equal(state!.refreshToken, 'ref-tok-123');
+  assert.equal(state!.expirySeconds, 1735689600);
+  assert.equal(state!.idToken, 'id-tok-456');
+
+  const recorder = makeSpawnRecorder();
+  const recFs = makeRecordingFs();
+  const outcome = await performStandaloneIdeSwitch({
+    targetEmail: A_EMAIL,
+    ideState: state!,
+    globalStorageDir: dir,
+    ideInfo: {
+      dataPath: '/data',
+      stateDbPath: '/data/User/globalStorage/state.vscdb',
+      processName: 'antigravity',
+      executablePath: '/usr/bin/antigravity',
+    },
+    fs: recFs.fs,
+    timeouts: { settleMs: 0 },
+    waitForResultMs: 0,
+    spawn: recorder.spawn,
+    quitIde: async () => {},
+  });
+  assert.equal(outcome.launched, true);
+  const payloadArg = recorder.calls[0]!.args[1]!;
+  const payload = JSON.parse(recFs.written.get(payloadArg)!.data) as {
+    keys: Array<{ key: string; valueB64: string }>;
+  };
+  const oauthKey = payload.keys.find((k) => k.key === OAUTH_TOKEN_STATE_KEY);
+  assert.ok(oauthKey);
+  const oauthEntry = decodeUnifiedStateEntry(Buffer.from(oauthKey!.valueB64, 'base64').toString('binary'));
+  assert.ok(oauthEntry);
+  const info = decodeOAuthInfo(oauthEntry!.payload);
+  assert.ok(info);
+  assert.equal(info!.refreshToken, 'ref-tok-123');
+  assert.equal(info!.expirySeconds, 1735689600n);
+  assert.equal(info!.idToken, 'id-tok-456');
+});
+
 test('readStandaloneIdeAuthState returns null for a missing DB or missing keys', async () => {
   const dir = makeTempDir();
   assert.equal(await readStandaloneIdeAuthState(path.join(dir, 'missing.vscdb')), null);
@@ -353,6 +449,47 @@ test('readStandaloneIdeAuthState returns null for a missing DB or missing keys',
   const emptyDb = path.join(dir, 'empty.vscdb');
   await makeStateDb(emptyDb, [{ key: 'workbench.colorTheme', value: 'Dark' }]);
   assert.equal(await readStandaloneIdeAuthState(emptyDb), null, 'no auth keys -> null');
+});
+
+test('readStandaloneIdeAuthState + extractEmailFromIdeState decode real base64 Topic wrappers', async () => {
+  const dir = makeTempDir();
+  const dbPath = path.join(dir, 'state.vscdb');
+  const wrapTopic = (entries: Uint8Array[]): string =>
+    Buffer.concat(entries.map((e) => pbBytes(1, e))).toString('base64');
+  const wrapEntry = (sentinelKey: string, innerProto: Uint8Array): Uint8Array => {
+    const innerB64 = Buffer.from(innerProto).toString('base64');
+    const payload = pbBytes(1, Buffer.from(innerB64, 'utf8'));
+    return Buffer.from(encodeUnifiedStateEntry(sentinelKey, payload), 'binary');
+  };
+
+  const oauthProto = Buffer.concat([
+    pbBytes(1, Buffer.from('ya29.topic-access', 'utf8')),
+    pbBytes(2, Buffer.from('Bearer', 'utf8')),
+    pbBytes(3, Buffer.from('1//0topic-refresh', 'utf8')),
+    pbBytes(4, pbVarintField(1, 1775690123n)),
+  ]);
+  const authContextEntry = wrapEntry('authStateWithContextSentinelKey', Buffer.from('ctx', 'utf8'));
+  const oauthEntry = wrapEntry(OAUTH_TOKEN_SENTINEL_KEY, oauthProto);
+  const oauthTopicB64 = wrapTopic([authContextEntry, oauthEntry]);
+
+  const userStatusProto = Buffer.concat([
+    pbVarintField(7, 1n),
+    pbBytes(3, Buffer.from(A_EMAIL, 'utf8')),
+  ]);
+  const userStatusTopicB64 = wrapTopic([wrapEntry(USER_STATUS_SENTINEL_KEY, userStatusProto)]);
+
+  await makeStateDb(dbPath, [
+    { key: OAUTH_TOKEN_STATE_KEY, value: oauthTopicB64 },
+    { key: USER_STATUS_STATE_KEY, value: userStatusTopicB64 },
+  ]);
+
+  const state = await readStandaloneIdeAuthState(dbPath);
+  assert.ok(state);
+  assert.equal(state!.oauthToken, 'ya29.topic-access');
+  assert.equal(state!.refreshToken, '1//0topic-refresh');
+  assert.equal(state!.expirySeconds, 1775690123);
+  assert.equal(state!.idToken, undefined);
+  assert.equal(extractEmailFromIdeState(state!), A_EMAIL);
 });
 
 // ---------- standalone switch worker: real temp SQLite DB ----------
