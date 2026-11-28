@@ -175,6 +175,48 @@ test('discoverHubEndpoints ignores invalid extension exports and falls back to p
   assert.equal(endpoints[0].csrfToken, 'proc-token-valid');
 });
 
+test('discoverHubEndpoints merges the scan pid into an exports endpoint that already matched the port', async () => {
+  const deps: HubDiscoveryDeps = {
+    extensionExports: { port: 41001, csrfToken: 'exp-token' },
+    execFileAsync: async () => ({
+      stdout: ' 4242     1 /home/u/.gemini/bin/agy --hub --hub-port=41001 --app_data_dir=antigravity --csrf_token=exp-token',
+      stderr: '',
+    }),
+    platform: 'linux',
+    readdir: async () => [],
+    env: {},
+    workspacePaths: [],
+  };
+
+  const endpoints = await discoverHubEndpoints(deps);
+  const matches = endpoints.filter((e) => e.port === 41001);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].source, 'exports', 'first-wins dedup keeps the exports source');
+  assert.equal(matches[0].pid, 4242, 'pid from the process scan is merged into the stored endpoint');
+});
+
+test('discoverHubEndpoints does not overwrite an already-stored pid from the process scan', async () => {
+  const deps: HubDiscoveryDeps = {
+    extensionExports: { port: 41002, csrfToken: 'exp-token' },
+    execFileAsync: async () => ({
+      stdout: ' 4242     1 /home/u/.gemini/bin/agy --hub --hub-port=41002 --app_data_dir=antigravity --csrf_token=exp-token',
+      stderr: '',
+    }),
+    platform: 'linux',
+    readdir: async () => ['hub_41002.json'],
+    stat: async () => ({ isFile: () => true }),
+    readFile: async () => JSON.stringify({ csrfToken: 'daemon-token', pid: 5555 }),
+    env: {},
+    workspacePaths: [],
+  };
+
+  const endpoints = await discoverHubEndpoints(deps);
+  const matches = endpoints.filter((e) => e.port === 41002);
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].source, 'exports');
+  assert.equal(matches[0].pid, 5555, 'daemon-file pid survives; the scan pid must not overwrite it');
+});
+
 test('discoverHubEndpoints detects WSL and appends wsl-host candidate from resolv.conf nameserver', async () => {
   const deps: HubDiscoveryDeps = {
     extensionExports: {

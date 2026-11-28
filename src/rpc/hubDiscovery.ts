@@ -213,14 +213,18 @@ export function parseProcessCandidates(stdout: string, workspacePaths: string[] 
  */
 export async function discoverHubEndpoints(deps: HubDiscoveryDeps = {}): Promise<HubEndpoint[]> {
   const endpoints: HubEndpoint[] = [];
-  const seenKeys = new Set<string>();
 
   function addEndpoint(ep: HubEndpoint): void {
     const key = `${ep.host}:${ep.port}`;
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      endpoints.push(ep);
+    const existing = endpoints.find((e) => `${e.host}:${e.port}` === key);
+    if (existing) {
+      // Later sources can supply the pid the first source lacked (exports carries none).
+      if (existing.pid == null && ep.pid != null) {
+        existing.pid = ep.pid;
+      }
+      return;
     }
+    endpoints.push(ep);
   }
 
   // 1. Check extension exports
